@@ -1,0 +1,1348 @@
+#!/usr/bin/env python3
+"""
+BitcoinBrainWallet 本地全量回归测试套件（零外部依赖，仅需 Python 3 + macOS jsc + Chrome）
+
+覆盖三大测试层：
+  1. 密码学与核心单元测试（JavaScriptCore + 纯 Python 独立 secp256k1/RIPEMD160/BIP173/BIP143 对拍）
+  2. 真实 Chrome 浏览器端到端回归测试（CDP 驱动真实 DOM、Canvas 二维码、事件与网络拦截）：
+     - 主网 BTC 默认态、脑钱包生成/压缩切换/6 语言 + RTL
+     - 主网 BTC 全流程三步闭环（Mock 全部 4 家节点：mempool/blockstream/blockchain/blockchair，严查零测试网请求）
+     - 跨网强隔离、异步竞态、高矿工费红条拦截、地址复用提醒、账单私钥不匹配拦截
+     - 水龙头测试网全流程（Testnet4 / Mutinynet 真实公网只读 API + CORS 验证 + 完整领币后签名广播闭环）
+  3. 离线单文件版 (.html) 真实打包导出 + Chrome file:// 离线运行验证
+
+用法：
+  python3 tests/regression.py            # 完整回归（含 Testnet4 / Mutinynet 实时只读 API 验证）
+  python3 tests/regression.py --offline  # 纯离线模式（跳过联网的 Testnet4 / Mutinynet 实时探活）
+"""
+
+import base64
+import functools
+import hashlib
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+CHROME_CANDIDATES = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+]
+
+
+def find_chrome():
+    for path in CHROME_CANDIDATES:
+        if os.path.exists(path):
+            return path
+    return shutil.which("google-chrome") or shutil.which("chromium")
+
+
+# =============================================================================
+# 独立纯 Python 密码学参考实现（用于与前端 JS 逐字节对拍）
+# =============================================================================
+SECP_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+SECP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+SECP_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
+SECP_GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
+BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def point_add(p1, p2):
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    x1, y1 = p1
+    x2, y2 = p2
+    if x1 == x2 and y1 != y2:
+        return None
+    if x1 == x2:
+        lam = (3 * x1 * x1 * pow(2 * y1, SECP_P - 2, SECP_P)) % SECP_P
+    else:
+        lam = ((y2 - y1) * pow(x2 - x1, SECP_P - 2, SECP_P)) % SECP_P
+    x3 = (lam * lam - x1 - x2) % SECP_P
+    y3 = (lam * (x1 - x3) - y1) % SECP_P
+    return (x3, y3)
+
+
+def scalar_mult(k, point=(SECP_GX, SECP_GY)):
+    result = None
+    addend = point
+    while k:
+        if k & 1:
+            result = point_add(result, addend)
+        addend = point_add(addend, addend)
+        k >>= 1
+    return result
+
+
+def ripemd160(data):
+    try:
+        h = hashlib.new("ripemd160")
+        h.update(data)
+        return h.digest()
+    except ValueError:
+        pass
+
+    def rol(x, s):
+        return ((x << s) | (x >> (32 - s))) & 0xFFFFFFFF
+
+    def f(j, x, y, z):
+        if j < 16:
+            return x ^ y ^ z
+        if j < 32:
+            return (x & y) | (~x & z)
+        if j < 48:
+            return (x | ~y) ^ z
+        if j < 64:
+            return (x & z) | (y & ~z)
+        return x ^ (y | ~z)
+
+    def K(j):
+        if j < 16: return 0x00000000
+        if j < 32: return 0x5A827999
+        if j < 48: return 0x6ED9EBA1
+        if j < 64: return 0x8F1BBCDC
+        return 0xA953FD4E
+
+    def Kp(j):
+        if j < 16: return 0x50A28BE6
+        if j < 32: return 0x5C4DD124
+        if j < 48: return 0x6D703EF3
+        if j < 64: return 0x7A6D76E9
+        return 0x00000000
+
+    r = [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+        7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8,
+        3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12,
+        1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2,
+        4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13,
+    ]
+    rp = [
+        5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12,
+        6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2,
+        15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13,
+        8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14,
+        12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11,
+    ]
+    s = [
+        11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8,
+        7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12,
+        11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5,
+        11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12,
+        9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6,
+    ]
+    sp = [
+        8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6,
+        9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11,
+        9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5,
+        15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8,
+        8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11,
+    ]
+    msg = bytearray(data)
+    orig_bits = len(msg) * 8
+    msg.append(0x80)
+    while (len(msg) % 64) != 56:
+        msg.append(0)
+    msg += orig_bits.to_bytes(8, "little")
+    h0, h1, h2, h3, h4 = 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0
+    for i in range(0, len(msg), 64):
+        X = [int.from_bytes(msg[i + 4 * k:i + 4 * k + 4], "little") for k in range(16)]
+        A, B, C, D, E = h0, h1, h2, h3, h4
+        Ap, Bp, Cp, Dp, Ep = h0, h1, h2, h3, h4
+        for j in range(80):
+            T = (rol((A + f(j, B, C, D) + X[r[j]] + K(j)) & 0xFFFFFFFF, s[j]) + E) & 0xFFFFFFFF
+            A, B, C, D, E = E, T, B, rol(C, 10), D
+            Tp = (rol((Ap + f(79 - j, Bp, Cp, Dp) + X[rp[j]] + Kp(j)) & 0xFFFFFFFF, sp[j]) + Ep) & 0xFFFFFFFF
+            Ap, Bp, Cp, Dp, Ep = Ep, Tp, Bp, rol(Cp, 10), Dp
+        T = (h1 + C + Dp) & 0xFFFFFFFF
+        h1 = (h2 + D + Ep) & 0xFFFFFFFF
+        h2 = (h3 + E + Ap) & 0xFFFFFFFF
+        h3 = (h4 + A + Bp) & 0xFFFFFFFF
+        h4 = (h0 + B + Cp) & 0xFFFFFFFF
+        h0 = T
+    return b"".join(x.to_bytes(4, "little") for x in (h0, h1, h2, h3, h4))
+
+
+def b58check(payload):
+    chk = hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
+    data = payload + chk
+    num = int.from_bytes(data, "big")
+    out = ""
+    while num > 0:
+        num, rem = divmod(num, 58)
+        out = B58_ALPHABET[rem] + out
+    pad = 0
+    for b in data:
+        if b == 0:
+            pad += 1
+        else:
+            break
+    return ("1" * pad) + out
+
+
+def bech32_polymod(values):
+    gen = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    chk = 1
+    for v in values:
+        b = chk >> 25
+        chk = ((chk & 0x1FFFFFF) << 5) ^ v
+        for i in range(5):
+            chk ^= gen[i] if ((b >> i) & 1) else 0
+    return chk
+
+
+def bech32_encode(hrp, data, spec="bech32"):
+    const = 0x2BC830A3 if spec == "bech32m" else 1
+    hrp_exp = [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
+    polymod = bech32_polymod(hrp_exp + data + [0, 0, 0, 0, 0, 0]) ^ const
+    checksum = [(polymod >> 5 * (5 - i)) & 31 for i in range(6)]
+    return hrp + "1" + "".join(BECH32_CHARSET[d] for d in data + checksum)
+
+
+def convertbits(data, frombits, tobits, pad=True):
+    acc = 0
+    bits = 0
+    ret = []
+    maxv = (1 << tobits) - 1
+    for value in data:
+        acc = (acc << frombits) | value
+        bits += frombits
+        while bits >= tobits:
+            bits -= tobits
+            ret.append((acc >> bits) & maxv)
+    if pad and bits:
+        ret.append((acc << (tobits - bits)) & maxv)
+    return ret
+
+
+def py_derive_wallet(passphrase, compressed=True, testnet=False):
+    priv = hashlib.sha256(passphrase.encode("utf-8")).digest()
+    k = int.from_bytes(priv, "big")
+    x, y = scalar_mult(k)
+    comp_pub = (b"\x02" if y % 2 == 0 else b"\x03") + x.to_bytes(32, "big")
+    uncomp_pub = b"\x04" + x.to_bytes(32, "big") + y.to_bytes(32, "big")
+
+    p2pkh_pub = comp_pub if compressed else uncomp_pub
+    p2pkh_hash = ripemd160(hashlib.sha256(p2pkh_pub).digest())
+    p2pkh_addr = b58check((b"\x6f" if testnet else b"\x00") + p2pkh_hash)
+
+    segwit_addr = ""
+    if compressed:
+        sw_hash = ripemd160(hashlib.sha256(comp_pub).digest())
+        segwit_addr = bech32_encode("tb" if testnet else "bc", [0] + convertbits(sw_hash, 8, 5, True))
+
+    wif = b58check((b"\xef" if testnet else b"\x80") + priv + (b"\x01" if compressed else b""))
+    return {"address": p2pkh_addr, "segwitAddress": segwit_addr, "privateKeyWif": wif}
+
+
+def py_make_p2tr_address(seed_str, testnet=False):
+    k = int.from_bytes(hashlib.sha256(seed_str.encode("utf-8")).digest(), "big") % SECP_N
+    x, _ = scalar_mult(k)
+    return bech32_encode("tb" if testnet else "bc", [1] + convertbits(x.to_bytes(32, "big"), 8, 5, True), "bech32m")
+
+
+# =============================================================================
+# 零依赖纯 Python WebSocket / Chrome DevTools Protocol (CDP) 客户端
+# =============================================================================
+class CDPClient:
+    def __init__(self, ws_url):
+        m = re.match(r"^ws://([^:/]+):(\d+)(/.*)$", ws_url)
+        if not m:
+            raise ValueError("Unsupported WS URL: " + ws_url)
+        host, port, path = m.group(1), int(m.group(2)), m.group(3)
+        self.sock = socket.create_connection((host, port), timeout=15)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        req = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host}:{port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        self.sock.sendall(req.encode("ascii"))
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("WebSocket handshake failed")
+            buf += chunk
+        if b"101 " not in buf.split(b"\r\n", 1)[0]:
+            raise RuntimeError("WebSocket upgrade rejected: " + buf[:200].decode("utf-8", "replace"))
+        self._buf = buf.split(b"\r\n\r\n", 1)[1]
+        self._msg_id = 0
+        self.exceptions = []
+        self.console_errors = []
+
+    def _read_exact(self, n):
+        while len(self._buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise RuntimeError("CDP socket closed")
+            self._buf += chunk
+        out = self._buf[:n]
+        self._buf = self._buf[n:]
+        return out
+
+    def _send_frame(self, text):
+        payload = text.encode("utf-8")
+        mask = os.urandom(4)
+        header = bytearray([0x81])
+        length = len(payload)
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header += struct.pack("!H", length)
+        else:
+            header.append(0x80 | 127)
+            header += struct.pack("!Q", length)
+        masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + mask + masked)
+
+    def _recv_frame(self):
+        while True:
+            b1, b2 = self._read_exact(2)
+            opcode = b1 & 0x0F
+            masked = (b2 & 0x80) != 0
+            length = b2 & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", self._read_exact(2))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", self._read_exact(8))[0]
+            mask = self._read_exact(4) if masked else None
+            payload = self._read_exact(length)
+            if mask:
+                payload = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+            if opcode == 0x8:
+                raise RuntimeError("CDP WebSocket closed by browser")
+            if opcode == 0x9:  # ping -> pong
+                continue
+            if opcode in (0x1, 0x0):
+                return payload.decode("utf-8")
+
+    def call(self, method, params=None):
+        self._msg_id += 1
+        req_id = self._msg_id
+        self._send_frame(json.dumps({"id": req_id, "method": method, "params": params or {}}))
+        while True:
+            msg = json.loads(self._recv_frame())
+            if msg.get("id") == req_id:
+                if "error" in msg:
+                    raise RuntimeError(f"CDP {method} error: {msg['error']}")
+                return msg.get("result", {})
+            ev_method = msg.get("method")
+            ev_params = msg.get("params", {})
+            if ev_method == "Runtime.exceptionThrown":
+                self.exceptions.append(ev_params)
+            elif ev_method == "Runtime.consoleAPICalled" and ev_params.get("type") == "error":
+                self.console_errors.append(ev_params)
+
+    def eval(self, expression, await_promise=True):
+        res = self.call("Runtime.evaluate", {
+            "expression": expression,
+            "returnByValue": True,
+            "awaitPromise": await_promise,
+        })
+        if "exceptionDetails" in res:
+            raise RuntimeError("JS evaluation error: " + json.dumps(res["exceptionDetails"], ensure_ascii=False))
+        return res.get("result", {}).get("value")
+
+    def navigate(self, url, wait_ready=True):
+        self.call("Page.navigate", {"url": url})
+        if wait_ready:
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                state = self.eval("document.readyState", await_promise=False)
+                has_bw = self.eval("!!(window.BrainWallet && window.TxUI && window.I18n)", await_promise=False)
+                if state == "complete" and has_bw:
+                    time.sleep(0.15)
+                    return
+                time.sleep(0.1)
+            raise RuntimeError("Timed out waiting for page load: " + url)
+
+    def close(self):
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+class LocalHTTPServer:
+    def __init__(self, directory):
+        class QuietHandler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+        handler = functools.partial(QuietHandler, directory=directory)
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return f"http://127.0.0.1:{self.port}"
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class ChromeSession:
+    def __init__(self, chrome_bin):
+        self.chrome_bin = chrome_bin
+        self.user_data = tempfile.mkdtemp(prefix="bbw_chrome_")
+        self.proc = None
+        self.cdp = None
+
+    def __enter__(self):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        debug_port = s.getsockname()[1]
+        s.close()
+
+        self.proc = subprocess.Popen(
+            [
+                self.chrome_bin,
+                "--headless=new",
+                "--disable-gpu",
+                "--no-first-run",
+                "--no-default-browser-check",
+                f"--remote-debugging-port={debug_port}",
+                f"--user-data-dir={self.user_data}",
+                "about:blank",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        deadline = time.time() + 15
+        ws_url = None
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json", timeout=2) as resp:
+                    targets = json.loads(resp.read().decode("utf-8"))
+                    for t in targets:
+                        if t.get("type") == "page" and t.get("webSocketDebuggerUrl"):
+                            ws_url = t["webSocketDebuggerUrl"]
+                            break
+                    if ws_url:
+                        break
+            except Exception:
+                time.sleep(0.15)
+        if not ws_url:
+            raise RuntimeError("Failed to connect to headless Chrome CDP")
+
+        self.cdp = CDPClient(ws_url)
+        self.cdp.call("Page.enable")
+        self.cdp.call("Runtime.enable")
+        return self.cdp
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self.cdp:
+            self.cdp.close()
+        if self.proc:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        shutil.rmtree(self.user_data, ignore_errors=True)
+
+
+# =============================================================================
+# 辅助：动态发现 Testnet4 / Mutinynet 链上真实 tb1q 有余额地址（仅只读 API）
+# =============================================================================
+def discover_live_testnet_p2wpkh(api_base):
+    """从最近区块中查找一个当前存在真实 UTXO 的 tb1q (P2WPKH) 地址，供步骤 ① 实盘 CORS 回归测试。"""
+    req = urllib.request.Request(api_base + "/blocks", headers={"User-Agent": "BitAddressTest/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        blocks = json.loads(r.read().decode("utf-8"))
+    checked = 0
+    for blk in blocks[:5]:
+        bhash = blk["id"]
+        treq = urllib.request.Request(f"{api_base}/block/{bhash}/txs/0", headers={"User-Agent": "BitAddressTest/1.0"})
+        with urllib.request.urlopen(treq, timeout=5) as tr:
+            txs = json.loads(tr.read().decode("utf-8"))
+        for tx in txs[:6]:
+            for vout in tx.get("vout", []):
+                addr = vout.get("scriptpubkey_address", "")
+                if vout.get("scriptpubkey_type") == "v0_p2wpkh" and addr.startswith("tb1q"):
+                    checked += 1
+                    ureq = urllib.request.Request(f"{api_base}/address/{addr}/utxo", headers={"User-Agent": "BitAddressTest/1.0"})
+                    with urllib.request.urlopen(ureq, timeout=5) as ur:
+                        utxos = json.loads(ur.read().decode("utf-8"))
+                    if isinstance(utxos, list) and len(utxos) > 0:
+                        return {"address": addr, "utxoCount": len(utxos)}
+                    if checked >= 3:
+                        return {"address": addr, "utxoCount": 0}
+    return None
+
+
+# =============================================================================
+# 测试层 1：JSC 密码学与核心模块对拍 + i18n 完整性检查
+# =============================================================================
+def run_layer1_crypto_and_i18n():
+    print("\n=== [Layer 1] 密码学、i18n 与核心单元测试 (JSC + Python 独立对拍) ===")
+    if not os.path.exists(JSC):
+        raise RuntimeError("Missing macOS jsc binary: " + JSC)
+
+    with open(os.path.join(ROOT, "index.html"), "r", encoding="utf-8") as f:
+        html = f.read()
+
+    scripts = re.findall(r'<script\s+src="([^"]+)"', html)
+    assert len(scripts) == 27, f"Expected 27 scripts (19 lib + 8 js), got {len(scripts)}"
+    data_i18n_keys = sorted(set(re.findall(r'data-i18n="([^"]+)"', html)))
+    data_ph_keys = sorted(set(re.findall(r'data-i18n-placeholder="([^"]+)"', html)))
+
+    passphrases = [
+        "correct horse battery staple",
+        "比特币脑钱包离线回归测试2026!@#",
+        "Satoshi Nakamoto 2009-01-03 Genesis Block",
+    ]
+    expected_wallets = {}
+    for pp in passphrases:
+        expected_wallets[pp] = {
+            "mainComp": py_derive_wallet(pp, True, False),
+            "mainUncomp": py_derive_wallet(pp, False, False),
+            "testComp": py_derive_wallet(pp, True, True),
+            "testUncomp": py_derive_wallet(pp, False, True),
+        }
+
+    load_stmts = "\n".join(f'load("{ROOT}/{s}");' for s in scripts)
+    js_script = r"""
+var jscPrint = print;
+var window = this;
+var navigator = { userAgent: "RegJSC", appName: "RegJSC", plugins: [], mimeTypes: [] };
+var screen = { width: 1920, height: 1080, colorDepth: 24 };
+var history = { length: 1 };
+window.screen = screen; window.history = history;
+window.location = { protocol: "file:", search: "" };
+window.alert = function () {}; window.print = function () {};
+var document = {
+    readyState: "loading", title: "",
+    documentElement: { setAttribute: function () {}, getAttribute: function () { return null; } },
+    body: { classList: { add: function(){}, remove: function(){} } },
+    getElementById: function () { return null; },
+    querySelectorAll: function () { return []; },
+    addEventListener: function () {}
+};
+""" + load_stmts + "\nvar PASSPHRASES = " + json.dumps(passphrases, ensure_ascii=False) + r""";
+var HTML_I18N_KEYS = """ + json.dumps(data_i18n_keys) + r""";
+var HTML_PH_KEYS = """ + json.dumps(data_ph_keys) + r""";
+
+var out = { wallets: {}, i18nErrors: [], cryptoChecks: {} };
+
+// 1. BrainWallet 4 模式派生 + KeyPool 清空校验
+for (var i = 0; i < PASSPHRASES.length; i++) {
+    var pp = PASSPHRASES[i];
+    Bitcoin.Address.networkVersion = 0x00; Bitcoin.ECKey.privateKeyPrefix = 0x80;
+    var mc = BrainWallet.deriveWallet(pp, true);
+    var mu = BrainWallet.deriveWallet(pp, false);
+    Bitcoin.Address.networkVersion = 0x6F; Bitcoin.ECKey.privateKeyPrefix = 0xEF;
+    var tc = BrainWallet.deriveWallet(pp, true);
+    var tu = BrainWallet.deriveWallet(pp, false);
+    out.wallets[pp] = { mainComp: mc, mainUncomp: mu, testComp: tc, testUncomp: tu };
+}
+out.cryptoChecks.keyPoolEmpty = (Bitcoin.KeyPool.length() === 0);
+
+// 2. i18n 6 语言键集合严格一致 + 覆盖 HTML 所有声明键
+var langs = ["zh", "en", "fr", "ru", "es", "ar"];
+var zhKeys = Object.keys(I18n.languages.zh.strings).sort();
+for (var l = 0; l < langs.length; l++) {
+    var code = langs[l];
+    var keys = Object.keys(I18n.languages[code].strings).sort();
+    if (JSON.stringify(keys) !== JSON.stringify(zhKeys)) {
+        out.i18nErrors.push("Key set mismatch for " + code);
+    }
+    for (var k = 0; k < HTML_I18N_KEYS.length; k++) {
+        if (!I18n.languages[code].strings[HTML_I18N_KEYS[k]]) {
+            out.i18nErrors.push("Missing data-i18n key " + HTML_I18N_KEYS[k] + " in " + code);
+        }
+    }
+    for (var p = 0; p < HTML_PH_KEYS.length; p++) {
+        if (!I18n.languages[code].strings[HTML_PH_KEYS[p]]) {
+            out.i18nErrors.push("Missing placeholder key " + HTML_PH_KEYS[p] + " in " + code);
+        }
+    }
+}
+out.cryptoChecks.i18nKeyCount = zhKeys.length;
+
+// 3. 熵值模型边界检查
+var eWeak = PassphraseEntropy.analyze("aaaaaaaaaaaaaaa");
+var eCommon = PassphraseEntropy.analyze("correct horse battery staple");
+var eStrong = PassphraseEntropy.analyze("K9#mP2$vL8@qR4!xN7^zB3&wF6*dJ5");
+var eMax = PassphraseEntropy.analyze("A1!b2@C3#d4$E5%f6^G7&h8*I9(j0)K1-l2=M3+n4_O5~p6`Q7");
+out.cryptoChecks.entropyOk = (
+    eWeak.level === "critical" &&
+    eCommon.flags.hasCommonPattern === true &&
+    eStrong.bits >= 128 &&
+    eMax.bits === 256 && eMax.capped === true
+);
+
+// 4. 离线交易签名（主网 SegWit + Legacy 混合输入 + Taproot 输出）与低 S / 确定性校验
+Bitcoin.Address.networkVersion = 0x00; Bitcoin.ECKey.privateKeyPrefix = 0x80;
+var w1 = out.wallets[PASSPHRASES[0]].mainComp;
+var w2 = out.wallets[PASSPHRASES[1]].mainComp;
+var tx1 = TxSigner.signTransaction({
+    wif: w1.privateKeyWif,
+    isTestnet: false,
+    inputs: [
+        { txid: "aa".repeat(32), vout: 0, valueSats: 60000, scriptType: "p2wpkh" },
+        { txid: "bb".repeat(32), vout: 1, valueSats: 40000, scriptType: "p2pkh" }
+    ],
+    outputs: [
+        { address: w2.segwitAddress, valueSats: 50000 },
+        { address: w2.address, valueSats: 48500 }
+    ],
+    rbf: true
+});
+var tx1Repeat = TxSigner.signTransaction({
+    wif: w1.privateKeyWif,
+    isTestnet: false,
+    inputs: [
+        { txid: "aa".repeat(32), vout: 0, valueSats: 60000, scriptType: "p2wpkh" },
+        { txid: "bb".repeat(32), vout: 1, valueSats: 40000, scriptType: "p2pkh" }
+    ],
+    outputs: [
+        { address: w2.segwitAddress, valueSats: 50000 },
+        { address: w2.address, valueSats: 48500 }
+    ],
+    rbf: true
+});
+var insp = TxSigner.inspectRawTx(tx1.rawHex, false);
+out.cryptoChecks.rfc6979Deterministic = (tx1.rawHex === tx1Repeat.rawHex);
+out.cryptoChecks.inspectOutputsMatch = (
+    insp.txid === tx1.txid &&
+    insp.inputCount === 2 &&
+    insp.outputCount === 2 &&
+    insp.outputs[0].address === w2.segwitAddress &&
+    insp.outputs[0].valueSats === 50000 &&
+    insp.outputs[1].address === w2.address &&
+    insp.outputs[1].valueSats === 48500
+);
+
+// 5. 拒绝未知未来见证版本 v2
+var v2 = Bech32.encodeSegWitAddress("bc", 2, Crypto.util.hexToBytes("751e76e8199196d454941c45d1b3a323f1433bd6"));
+var v2Rejected = false;
+try { TxSigner.addressToScriptPubKey(v2, false); } catch (e) { v2Rejected = (e.code === "ADDRESS_INVALID"); }
+out.cryptoChecks.v2Rejected = v2Rejected;
+
+jscPrint(JSON.stringify(out));
+"""
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+        tf.write(js_script)
+        tf_path = tf.name
+    try:
+        proc = subprocess.run([JSC, tf_path], capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"JSC failed:\n{proc.stderr}\n{proc.stdout}")
+        res = json.loads(proc.stdout.strip())
+    finally:
+        os.unlink(tf_path)
+
+    for pp in passphrases:
+        assert res["wallets"][pp] == expected_wallets[pp], f"Derivation mismatch for {pp}"
+    assert not res["i18nErrors"], f"i18n errors: {res['i18nErrors']}"
+    for k, v in res["cryptoChecks"].items():
+        if isinstance(v, bool):
+            assert v is True, f"Crypto check failed: {k}"
+    print(f"  [PASS] 脑钱包 4 模式派生 100% 匹配 Python 参考实现；KeyPool 零滞留")
+    print(f"  [PASS] 6 语言 × {res['cryptoChecks']['i18nKeyCount']} 个 i18n 键完全同步；熵值模型正常")
+    print(f"  [PASS] 混合 SegWit+Legacy RFC 6979 确定性签名、输出反解、拒绝未来 v2 版本全部通过")
+
+
+# =============================================================================
+# 测试层 2 & 3：真实 Chrome 浏览器端到端回归（主网 Mock + 跨网隔离 + 水龙头全流程 + 离线导出）
+# =============================================================================
+def run_layer2_and_3_browser_e2e(offline_mode=False):
+    chrome_bin = find_chrome()
+    if not chrome_bin:
+        raise RuntimeError("Google Chrome not found; cannot run browser E2E regression")
+
+    # 预先构造主网 & 测试网测试地址（使用纯 Python 独立计算，用于端到端对拍）
+    main_src = py_derive_wallet("Regression Mainnet Source Passphrase 2026!@#", True, False)
+    main_dst1 = py_derive_wallet("Regression Mainnet Fresh Dest One 2026!@#", True, False)
+    main_dst2_p2tr = py_make_p2tr_address("Regression Mainnet Taproot Dest 2026", False)
+    main_wrong = py_derive_wallet("Regression Mainnet Wrong Key Wallet 2026!@#", True, False)
+
+    test_src = py_derive_wallet("Regression Faucet Testnet4 Source 2026!@#", True, True)
+    test_dst1 = py_derive_wallet("Regression Faucet Testnet4 Dest One 2026!@#", True, True)
+    test_dst2_p2tr = py_make_p2tr_address("Regression Faucet Taproot Dest 2026", True)
+
+    # 尝试发现真实 Testnet4 与 Mutinynet 链上活跃 tb1q 地址（用于真实公网 API + CORS 端到端测试）
+    live_testnet4 = None
+    live_mutinynet = None
+    if not offline_mode:
+        print("\n=== [Pre-check] 探测 Testnet4 / Mutinynet 链上真实 tb1q 地址（只读 API） ===")
+        try:
+            live_testnet4 = discover_live_testnet_p2wpkh("https://mempool.space/testnet4/api")
+            print(f"  [INFO] Testnet4 实盘地址: {live_testnet4}")
+        except Exception as e:
+            print(f"  [WARN] Testnet4 实盘地址探测失败（将跳过实盘 UTXO 查询）: {e}")
+        try:
+            live_mutinynet = discover_live_testnet_p2wpkh("https://mutinynet.com/api")
+            print(f"  [INFO] Mutinynet 实盘地址: {live_mutinynet}")
+        except Exception as e:
+            print(f"  [WARN] Mutinynet 实盘地址探测失败（将跳过 Mutinynet 实盘查询）: {e}")
+
+    server = LocalHTTPServer(ROOT)
+    base_url = server.start()
+
+    try:
+        with ChromeSession(chrome_bin) as cdp:
+            # -----------------------------------------------------------------
+            # Test 2.1: 默认主网态 + 脑钱包生成/非压缩提示/6语言+RTL
+            # -----------------------------------------------------------------
+            print("\n=== [Layer 2.1] Chrome 真实浏览器：主网默认态、脑钱包、熵值与 6 语言/RTL ===")
+            cdp.navigate(base_url + "/index.html")
+            r = cdp.eval(f"""
+            (function () {{
+                function assert(cond, msg) {{ if (!cond) throw new Error(msg); }}
+                assert(BrainWallet.isTestnet() === false, "Default must be mainnet");
+                assert(document.getElementById("netbtnmainnet").classList.contains("active"), "Mainnet button active");
+                assert(getComputedStyle(document.getElementById("testnet")).display === "none", "Testnet banner hidden");
+                assert(document.getElementById("braincompressed").checked === true, "Compressed checked by default");
+                assert(document.getElementById("txprepenv").textContent.indexOf("[主网 BTC]") === 0, "Prep env shows [主网 BTC]");
+
+                // 检查 4 家主网节点选项与主网推送链接
+                var prepOpts = Array.from(document.getElementById("txprepnode").options).map(o => o.value);
+                assert(JSON.stringify(prepOpts) === JSON.stringify(["mempool","blockstream","blockchain","blockchair"]), "Mainnet providers: " + prepOpts);
+                assert(document.getElementById("txlinkmempool").getAttribute("href") === "https://mempool.space/tx/push", "Mainnet push link");
+
+                // 输入口令并触发实时熵值测算
+                var ppEl = document.getElementById("brainpassphrase");
+                var cfEl = document.getElementById("brainpassphraseconfirm");
+                ppEl.value = {json.dumps("Regression Mainnet Source Passphrase 2026!@#")};
+                ppEl.dispatchEvent(new Event("input"));
+                cfEl.value = ppEl.value;
+                var bits = parseFloat(document.getElementById("entropybits").textContent);
+                assert(bits >= 128, "Strong passphrase entropy should be >= 128, got " + bits);
+
+                // 生成压缩脑钱包
+                document.getElementById("brainview").click();
+                assert(document.getElementById("brainkeyarea").classList.contains("visible"), "Result area visible");
+                assert(document.getElementById("brainbtcaddress").textContent === {json.dumps(main_src["address"])}, "Legacy addr mismatch");
+                assert(document.getElementById("brainbtcsegwitaddress").textContent === {json.dumps(main_src["segwitAddress"])}, "SegWit addr mismatch");
+                assert(document.getElementById("brainbtcprivwif").textContent === {json.dumps(main_src["privateKeyWif"])}, "WIF mismatch");
+                assert(document.querySelectorAll("#brainkeyarea canvas").length === 3, "Expected 3 QR canvases");
+                assert(Bitcoin.KeyPool.length() === 0, "KeyPool must stay empty");
+
+                // 取消压缩地址 -> 隐藏隔离见证地址并提示
+                var comp = document.getElementById("braincompressed");
+                comp.checked = false;
+                comp.dispatchEvent(new Event("change"));
+                assert(getComputedStyle(document.getElementById("braincompressedhint")).display !== "none", "Uncompressed hint visible");
+                document.getElementById("brainview").click();
+                assert(document.getElementById("brainsegwitblock").classList.contains("segwit-unavailable"), "Segwit block hidden/unavailable");
+                assert(document.getElementById("brainbtcsegwitaddress").textContent === "", "No segwit addr when uncompressed");
+
+                // 恢复压缩地址并重新生成
+                comp.checked = true;
+                comp.dispatchEvent(new Event("change"));
+                document.getElementById("brainview").click();
+                assert(!document.getElementById("brainsegwitblock").classList.contains("segwit-unavailable"), "Segwit block restored");
+
+                // 切换全部 6 种语言，校验阿拉伯语 RTL
+                var langs = ["en", "fr", "ru", "es", "ar", "zh"];
+                for (var i = 0; i < langs.length; i++) {{
+                    var btn = document.querySelector('.lang-btn[data-lang="' + langs[i] + '"]');
+                    btn.click();
+                    if (langs[i] === "ar") {{
+                        assert(document.documentElement.getAttribute("dir") === "rtl", "Arabic must set dir=rtl");
+                    }} else {{
+                        assert(document.documentElement.getAttribute("dir") === "ltr", langs[i] + " must set dir=ltr");
+                    }}
+                }}
+                return {{ ok: true, bits: bits }};
+            }})()
+            """)
+            assert r["ok"] is True
+            assert not cdp.exceptions and not cdp.console_errors, f"Console/Runtime errors: {cdp.exceptions} {cdp.console_errors}"
+            print(f"  [PASS] 主网默认态、脑钱包派生(熵 {r['bits']} bit)、3 张 QR Canvas、非压缩提示、6 语言与 RTL 全部通过")
+
+            # -----------------------------------------------------------------
+            # Test 2.2: 主网 BTC 全流程 Mock 回归（4 家节点 + 多地址一址一用 + 高费拦截 + 错私钥拦截 + 广播）
+            # -----------------------------------------------------------------
+            print("\n=== [Layer 2.2] Chrome 真实浏览器：主网 BTC 全流程 Mock 回归（4 家节点 + 全套防呆） ===")
+            r_main = cdp.eval(f"""
+            (async function () {{
+                function assert(cond, msg) {{ if (!cond) throw new Error(msg); }}
+                function tick(ms) {{ return new Promise(res => setTimeout(res, ms || 30)); }}
+
+                var SRC_ADDR = {json.dumps(main_src["segwitAddress"])};
+                var DST1 = {json.dumps(main_dst1["segwitAddress"])};
+                var DST2 = {json.dumps(main_dst2_p2tr)};
+                var WRONG_WIF = {json.dumps(main_wrong["privateKeyWif"])};
+                var SRC_WIF = {json.dumps(main_src["privateKeyWif"])};
+                var UTXO1_TXID = "11".repeat(32);
+                var UTXO2_TXID = "22".repeat(32);
+
+                // 安装主网 Mock fetch（严格拦截并记录每一笔请求，发现任何非主网 URL 立即抛错）
+                var origFetch = window.fetch.bind(window);
+                window.__origFetch = origFetch;
+                var fetchLog = [];
+                window.fetch = function (url, opts) {{
+                    fetchLog.push({{ url: String(url), opts: opts || {{}} }});
+                    var low = String(url).toLowerCase();
+                    if (low.indexOf("testnet") !== -1 || low.indexOf("signet") !== -1 || low.indexOf("mutinynet") !== -1) {{
+                        return Promise.reject(new Error("MAINNET VIOLATION: called test URL " + url));
+                    }}
+                    // 1. mempool.space mainnet UTXO + fee + broadcast
+                    if (url === "https://mempool.space/api/address/" + encodeURIComponent(SRC_ADDR) + "/utxo") {{
+                        return Promise.resolve({{
+                            ok: true, status: 200,
+                            json: () => Promise.resolve([
+                                {{ txid: UTXO1_TXID, vout: 0, value: 500000, status: {{ confirmed: true }} }},
+                                {{ txid: UTXO1_TXID, vout: 0, value: 500000, status: {{ confirmed: true }} }}, // 故意重复，测试去重
+                                {{ txid: "bad-txid-injected", vout: 0, value: 999999, status: {{ confirmed: true }} }}, // 故意畸形，测试过滤
+                                {{ txid: UTXO2_TXID, vout: 1, value: 300000, status: {{ confirmed: false }} }}
+                            ])
+                        }});
+                    }}
+                    if (url === "https://mempool.space/api/v1/fees/recommended") {{
+                        return Promise.resolve({{
+                            ok: true, status: 200,
+                            json: () => Promise.resolve({{ fastestFee: 18, halfHourFee: 12, economyFee: 6 }})
+                        }});
+                    }}
+                    if (url === "https://mempool.space/api/tx" && opts && opts.method === "POST") {{
+                        var txid = TxSigner.inspectRawTx(opts.body, false).txid;
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(txid) }});
+                    }}
+                    // 2. blockstream.info mainnet UTXO + broadcast
+                    if (url === "https://blockstream.info/api/address/" + encodeURIComponent(SRC_ADDR) + "/utxo") {{
+                        return Promise.resolve({{
+                            ok: true, status: 200,
+                            json: () => Promise.resolve([
+                                {{ txid: UTXO1_TXID, vout: 0, value: 500000, status: {{ confirmed: true }} }}
+                            ])
+                        }});
+                    }}
+                    if (url === "https://blockstream.info/api/tx" && opts && opts.method === "POST") {{
+                        var txid2 = TxSigner.inspectRawTx(opts.body, false).txid;
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(txid2) }});
+                    }}
+                    // 3. blockchain.info mainnet UTXO + broadcast
+                    if (url.indexOf("https://blockchain.info/unspent?active=" + encodeURIComponent(SRC_ADDR)) === 0) {{
+                        return Promise.resolve({{
+                            ok: true, status: 200,
+                            text: () => Promise.resolve(JSON.stringify({{
+                                unspent_outputs: [{{ tx_hash_big_endian: UTXO1_TXID.toUpperCase(), tx_output_n: 0, value: 500000, confirmations: 3 }}]
+                            }}))
+                        }});
+                    }}
+                    if (url === "https://blockchain.info/pushtx?cors=true" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("Transaction Submitted") }});
+                    }}
+                    // 4. blockchair.com mainnet UTXO + broadcast
+                    if (url.indexOf("https://api.blockchair.com/bitcoin/dashboards/address/" + encodeURIComponent(SRC_ADDR)) === 0) {{
+                        var dataObj = {{}};
+                        dataObj[SRC_ADDR] = {{ utxo: [{{ block_id: 870000, transaction_hash: UTXO1_TXID, index: 0, value: 500000 }}] }};
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{ data: dataObj }})) }});
+                    }}
+                    if (url === "https://api.blockchair.com/bitcoin/push/transaction" && opts && opts.method === "POST") {{
+                        var bodyObj = JSON.parse(opts.body);
+                        var txid4 = TxSigner.inspectRawTx(bodyObj.data, false).txid;
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{ data: {{ transaction_hash: txid4 }} }})) }});
+                    }}
+                    return Promise.reject(new Error("Unexpected mocked mainnet URL: " + url));
+                }};
+
+                // 切换到「离线签名 & 广播」-> 第 ① 步
+                document.getElementById("tabtxsigner").click();
+                document.getElementById("txstepbtnprep").click();
+                document.getElementById("txprepaddr").value = SRC_ADDR;
+
+                // 逐个验证 blockstream / blockchain / blockchair 不向未选中的 mempool 静默泄漏请求
+                var nonMempool = ["blockstream", "blockchain", "blockchair"];
+                for (var p = 0; p < nonMempool.length; p++) {{
+                    fetchLog = [];
+                    document.getElementById("txprepnode").value = nonMempool[p];
+                    document.getElementById("txprepfetchbtn").click();
+                    await tick(60);
+                    assert(fetchLog.length === 1, nonMempool[p] + " should make exactly 1 request, got " + JSON.stringify(fetchLog));
+                    assert(fetchLog[0].opts.credentials === "omit", nonMempool[p] + " must omit credentials");
+                    assert(fetchLog[0].opts.referrerPolicy === "no-referrer", nonMempool[p] + " must set no-referrer");
+                    assert(document.querySelectorAll("#txpreputxolist .tx-utxo-item").length === 1, nonMempool[p] + " UTXO rendered");
+                }}
+
+                // 使用 mempool 查询（返回 2 条合法 UTXO + 1 条重复 + 1 条畸形，应精准过滤为 2 条合计 0.008 BTC）
+                fetchLog = [];
+                document.getElementById("txprepnode").value = "mempool";
+                document.getElementById("txprepfetchbtn").click();
+                await tick(60);
+                assert(fetchLog.length === 2, "mempool should fetch utxo + fees");
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-item").length === 2, "Should deduplicate & filter malformed UTXOs to 2");
+                assert(document.getElementById("txprepfeerate").value === "12", "halfHourFee=12 auto-filled");
+                assert(document.getElementById("txprepsumin").textContent === "0.008 BTC", "Total input 0.008 BTC");
+
+                // 构造多地址全额转出（中本聪一址一用：输出1 bc1q 转 0.003 BTC，输出2 bc1p 点「填入剩余全部」）
+                var row1 = document.querySelector("#txprepoutlist .tx-output-row");
+                row1.querySelector(".tx-out-addr").value = DST1;
+                row1.querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                row1.querySelector(".tx-out-amount").value = "0.003";
+                row1.querySelector(".tx-out-amount").dispatchEvent(new Event("input"));
+
+                document.getElementById("txprepaddout").click();
+                var outRows = document.querySelectorAll("#txprepoutlist .tx-output-row");
+                assert(outRows.length === 2, "2 output rows created");
+                outRows[1].querySelector(".tx-out-addr").value = DST2;
+                outRows[1].querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                outRows[1].querySelector(".tx-fill-rem-btn").click();
+
+                // 生成待签名账单
+                document.getElementById("txprepbuildbtn").click();
+                assert(document.getElementById("txprepbillresult").classList.contains("visible"), "Bill result visible");
+                var billObj = JSON.parse(document.getElementById("txprepbilljson").textContent);
+                assert(billObj.net === "main" && billObj.from === SRC_ADDR && billObj.in.length === 2 && billObj.out.length === 2, "Bill JSON schema valid");
+                assert(document.querySelectorAll("#txprepbillqr canvas").length === 1, "Bill QR rendered");
+
+                // 直接导入第 ② 步离线签名
+                document.getElementById("txprepsendtosign").click();
+                assert(!document.getElementById("txpanelsign").classList.contains("tx-step-hidden"), "Step 2 active");
+                assert(getComputedStyle(document.getElementById("txconfirmcard")).display === "block", "Confirm card visible");
+                assert(document.getElementById("txconfirmcard").innerHTML.indexOf("tx-confirm-match ok") !== -1, "Bill source matches loaded brain wallet key");
+                assert(document.getElementById("txsignbtn").disabled === false, "Sign button enabled for normal fee");
+
+                // 防呆 1：换一个不匹配的私钥 -> 强拦截，不允许签出无效交易
+                document.getElementById("txwif").value = WRONG_WIF;
+                document.getElementById("txwif").dispatchEvent(new Event("input"));
+                assert(document.getElementById("txconfirmcard").innerHTML.indexOf("tx-confirm-match warn") !== -1, "Confirm card warns mismatch");
+                document.getElementById("txsignbtn").click();
+                assert(getComputedStyle(document.getElementById("txerror")).display === "block", "Mismatched key must be blocked on sign");
+                assert(!document.getElementById("txresultarea").classList.contains("visible"), "Must not produce signed tx on key mismatch");
+
+                // 恢复正确的脑钱包私钥
+                document.getElementById("txloadbrainwif").click();
+                assert(document.getElementById("txwif").value === SRC_WIF, "Reloaded source WIF");
+
+                // 防呆 2：高矿工费红色拦截条（把第 2 笔输出改为极小值，触发 fee > 5% 硬锁签名按钮）
+                document.getElementById("txmanualtoggle").click();
+                var signOuts = document.querySelectorAll("#txoutputslist .tx-output-row");
+                var savedOut2Val = signOuts[1].querySelector(".tx-out-amount").value;
+                signOuts[1].querySelector(".tx-out-amount").value = "0.0001";
+                signOuts[1].querySelector(".tx-out-amount").dispatchEvent(new Event("input"));
+                assert(getComputedStyle(document.getElementById("txhighfeegate")).display === "block", "High fee gate must appear");
+                assert(document.getElementById("txsignbtn").disabled === true, "Sign button must be hard-locked on high fee");
+                // 勾选确认后解锁
+                document.getElementById("txhighfeeack").checked = true;
+                document.getElementById("txhighfeeack").dispatchEvent(new Event("change"));
+                assert(document.getElementById("txsignbtn").disabled === false, "Sign button unlocks after explicit ack");
+                // 恢复正常金额 -> 红条消失
+                signOuts[1].querySelector(".tx-out-amount").value = savedOut2Val;
+                signOuts[1].querySelector(".tx-out-amount").dispatchEvent(new Event("input"));
+                assert(getComputedStyle(document.getElementById("txhighfeegate")).display === "none", "High fee gate hides when normal");
+
+                // 防呆 3：地址复用提醒（临时填入原脑钱包地址）
+                var savedOut1Addr = signOuts[0].querySelector(".tx-out-addr").value;
+                signOuts[0].querySelector(".tx-out-addr").value = SRC_ADDR;
+                signOuts[0].querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                assert(getComputedStyle(document.getElementById("txreusewarn")).display === "block", "Address reuse warning must show");
+                signOuts[0].querySelector(".tx-out-addr").value = savedOut1Addr;
+                signOuts[0].querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                assert(getComputedStyle(document.getElementById("txreusewarn")).display === "none", "Address reuse warning clears");
+
+                // 防呆 4：BTC / sat 单位双向精确切换 + 图文指引弹窗打开/关闭
+                document.getElementById("txunitsat").click();
+                assert(document.getElementById("txsuminput").textContent === "800,000 sat", "Unit switch to sat exact: " + document.getElementById("txsuminput").textContent);
+                document.getElementById("txunitbtc").click();
+                assert(document.getElementById("txsuminput").textContent === "0.008 BTC", "Unit switch back to BTC exact");
+                document.getElementById("txmanualhelpbtn").click();
+                assert(getComputedStyle(document.getElementById("txhelpmodal")).display === "flex", "Help modal opens");
+                document.getElementById("txhelpclosebtn").click();
+                assert(getComputedStyle(document.getElementById("txhelpmodal")).display === "none", "Help modal closes");
+
+                // 正式离线签名！
+                document.getElementById("txsignbtn").click();
+                assert(document.getElementById("txresultarea").classList.contains("visible"), "Signed result visible");
+                var signedTxid = document.getElementById("txsignedtxid").textContent.trim();
+                var signedHex = document.getElementById("txsignedhex").textContent.trim();
+                assert(/^[0-9a-f]{{64}}$/.test(signedTxid), "Valid 64-hex TXID");
+                assert(document.querySelectorAll("#txsignedqr canvas").length === 1, "Signed TX QR canvas rendered");
+
+                // 前往第 ③ 步链上广播
+                document.getElementById("txfillbroadcast").click();
+                assert(!document.getElementById("txpanelbroad").classList.contains("tx-step-hidden"), "Step 3 active");
+                var previewHtml = document.getElementById("txbroadcastpreview").innerHTML;
+                assert(previewHtml.indexOf(signedTxid) !== -1, "Preview shows TXID");
+                assert(previewHtml.indexOf(DST1) !== -1 && previewHtml.indexOf(DST2) !== -1, "Preview decodes BOTH mainnet destination addresses (bc1q & bc1p)");
+                assert(previewHtml.indexOf("主网 BTC") !== -1, "Preview displays Mainnet BTC target network");
+
+                // 依次用全部 4 家主网节点广播，验证每家请求的 URL / Header / 浏览器链接 100% 走主网
+                var allMainProviders = [
+                    {{ key: "mempool", expPrefix: "https://mempool.space/tx/" }},
+                    {{ key: "blockstream", expPrefix: "https://blockstream.info/tx/" }},
+                    {{ key: "blockchain", expPrefix: "https://www.blockchain.com/explorer/transactions/btc/" }},
+                    {{ key: "blockchair", expPrefix: "https://blockchair.com/bitcoin/transaction/" }}
+                ];
+                for (var b = 0; b < allMainProviders.length; b++) {{
+                    fetchLog = [];
+                    document.getElementById("txbroadcastnode").value = allMainProviders[b].key;
+                    document.getElementById("txbroadcastbtn").click();
+                    await tick(60);
+                    assert(fetchLog.length === 1, "Broadcast should make 1 POST for " + allMainProviders[b].key);
+                    assert(fetchLog[0].opts.credentials === "omit" && fetchLog[0].opts.referrerPolicy === "no-referrer", "Broadcast privacy opts");
+                    var resBox = document.getElementById("txbroadcastresult");
+                    assert(resBox.classList.contains("success"), "Broadcast success for " + allMainProviders[b].key + ": " + resBox.textContent);
+                    var expHref = resBox.querySelector("a.tx-br-link").getAttribute("href");
+                    assert(expHref === allMainProviders[b].expPrefix + signedTxid, "Explorer href mismatch for " + allMainProviders[b].key + ": " + expHref);
+                }}
+
+                window.__mainnetSignedHex = signedHex;
+                window.__mainnetBillJson = document.getElementById("txprepbilljson").textContent;
+                return {{ ok: true, txid: signedTxid, hexLen: signedHex.length }};
+            }})()
+            """)
+            assert r_main["ok"] is True
+            assert not cdp.exceptions and not cdp.console_errors, f"Console/Runtime errors: {cdp.exceptions} {cdp.console_errors}"
+            print(f"  [PASS] 主网 Mock 全流程通过（TXID={r_main['txid'][:16]}..., {r_main['hexLen']} hex chars）")
+            print(f"  [PASS] 4 家主网节点查询与广播、高矿工费硬锁、错私钥硬锁、地址复用预警、输出地址反解全部通过")
+
+            # -----------------------------------------------------------------
+            # Test 2.3: 跨网强隔离 & 异步竞态测试
+            # -----------------------------------------------------------------
+            print("\n=== [Layer 2.3] Chrome 真实浏览器：跨网强隔离与异步竞态压力测试 ===")
+            r_iso = cdp.eval(f"""
+            (async function () {{
+                function assert(cond, msg) {{ if (!cond) throw new Error(msg); }}
+                function tick(ms) {{ return new Promise(res => setTimeout(res, ms || 30)); }}
+
+                var MAIN_ADDR = {json.dumps(main_src["segwitAddress"])};
+                var TEST_ADDR = {json.dumps(test_src["segwitAddress"])};
+
+                // 从主网切换到「水龙头测试网」
+                document.getElementById("netbtnfaucet").click();
+                assert(BrainWallet.isTestnet() === true, "Switched to testnet");
+                assert(document.body.classList.contains("is-testnet"), "body.is-testnet set");
+                assert(getComputedStyle(document.getElementById("testnet")).display === "block", "Faucet banner visible");
+                // 验证脑钱包结果已立即重算为测试网格式（tb1q + c...），杜绝残留主网地址
+                assert(document.getElementById("brainbtcsegwitaddress").textContent.indexOf("tb1q") === 0, "Brain wallet re-derived as tb1q");
+                assert(document.getElementById("brainbtcprivwif").textContent.charAt(0) === "c", "Brain wallet WIF re-derived as testnet c...");
+                // 验证跨网切换后待广播框、观察地址、账单框均已清空
+                assert(document.getElementById("txbroadcasthex").value === "", "txbroadcasthex cleared on switch");
+                assert(document.getElementById("txprepaddr").value === "", "txprepaddr cleared on switch");
+                assert(document.getElementById("tximportbillinput").value === "", "tximportbillinput cleared on switch");
+
+                // 测试 1：在测试网下粘贴刚才主网签名的交易并点击广播 -> 必须被强拦截！
+                document.getElementById("txstepbtnbroad").click();
+                document.getElementById("txbroadcasthex").value = window.__mainnetSignedHex;
+                document.getElementById("txbroadcasthex").dispatchEvent(new Event("input"));
+                document.getElementById("txbroadcastbtn").click();
+                await tick(40);
+                var brBox = document.getElementById("txbroadcastresult");
+                assert(brBox.classList.contains("error") && brBox.textContent.indexOf("跨网") !== -1,
+                    "Cross-network broadcast must be blocked, got: " + brBox.textContent);
+
+                // 测试 2：在测试网下导入主网账单 JSON -> 必须被拒绝！
+                document.getElementById("txstepbtnsign").click();
+                document.getElementById("tximportbillinput").value = window.__mainnetBillJson;
+                document.getElementById("tximportbillbtn").click();
+                var impSt = document.getElementById("tximportstatus");
+                assert(impSt.classList.contains("err"), "Mainnet bill must be rejected in testnet");
+
+                // 测试 3：在测试网第 ① 步输入主网 bc1q 地址 -> 必须被拒绝！
+                document.getElementById("txstepbtnprep").click();
+                document.getElementById("txprepaddr").value = MAIN_ADDR;
+                document.getElementById("txprepfetchbtn").click();
+                assert(getComputedStyle(document.getElementById("txpreperror")).display === "block", "Mainnet addr rejected in testnet Step 1");
+
+                // 测试 4：异步在途竞态——在测试网发起一个 180ms 慢响应，立刻切回主网，过期响应必须被丢弃！
+                window.fetch = function (url) {{
+                    return new Promise(function (resolve) {{
+                        setTimeout(function () {{
+                            resolve({{
+                                ok: true, status: 200,
+                                json: () => Promise.resolve([{{ txid: "99".repeat(32), vout: 0, value: 123456, status: {{ confirmed: true }} }}])
+                            }});
+                        }}, 180);
+                    }});
+                }};
+                document.getElementById("txprepaddr").value = TEST_ADDR;
+                document.getElementById("txprepfetchbtn").click();
+                await tick(20);
+                // 请求尚在途中，立即点「主网 BTC」切回主网！
+                document.getElementById("netbtnmainnet").click();
+                await tick(260);
+                assert(BrainWallet.isTestnet() === false, "Back in mainnet");
+                assert(getComputedStyle(document.getElementById("txpreputxobox")).display === "none",
+                    "Stale in-flight testnet UTXO response MUST be discarded after switching to mainnet!");
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-item").length === 0,
+                    "No stale testnet UTXOs in mainnet DOM");
+
+                return {{ ok: true }};
+            }})()
+            """)
+            assert r_iso["ok"] is True
+            assert not cdp.exceptions and not cdp.console_errors, f"Console/Runtime errors: {cdp.exceptions} {cdp.console_errors}"
+            print("  [PASS] 主网↔测试网重算/清空、跨网广播硬拦截、跨网账单/地址拒绝、异步竞态丢弃全部通过")
+
+            # -----------------------------------------------------------------
+            # Test 2.4: 水龙头测试网全流程（4 条演练链切换 + 实盘公网 API/CORS + 完整领币后签名广播闭环）
+            # -----------------------------------------------------------------
+            print("\n=== [Layer 2.4] Chrome 真实浏览器：水龙头测试网全流程（Testnet4/Mutinynet 实盘 API + 完整闭环） ===")
+            r_faucet_live = cdp.eval(f"""
+            (async function () {{
+                function assert(cond, msg) {{ if (!cond) throw new Error(msg); }}
+                function tick(ms) {{ return new Promise(res => setTimeout(res, ms || 30)); }}
+
+                // 恢复浏览器原生 fetch，用于验证真实公网 Testnet4 / Mutinynet API + CORS
+                window.fetch = window.__origFetch;
+
+                // 切到水龙头模式，检查 4 条演练链切换与水龙头链接
+                document.getElementById("netbtnfaucet").click();
+                var chains = ["testnet4", "mutinynet", "testnet3", "signet"];
+                for (var c = 0; c < chains.length; c++) {{
+                    document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="' + chains[c] + '"]').click();
+                    assert(BrainWallet.getTestChain() === chains[c], "Chain switch failed: " + chains[c]);
+                    assert(document.querySelectorAll("#faucetlinks a.faucet-link").length >= 2, "Faucet+explorer links missing for " + chains[c]);
+                }}
+
+                var liveChecks = {{ testnet4: "skipped", mutinynet: "skipped" }};
+
+                // 1) 真实 Testnet4 公网 API + CORS 端到端查询 & 打包账单
+                var liveT4 = {json.dumps(live_testnet4)};
+                if (liveT4 && liveT4.address) {{
+                    document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="testnet4"]').click();
+                    document.getElementById("tabtxsigner").click();
+                    document.getElementById("txstepbtnprep").click();
+                    document.getElementById("txprepaddr").value = liveT4.address;
+                    document.getElementById("txprepfetchbtn").click();
+                    // 等待真实网络请求完成
+                    for (var w = 0; w < 100; w++) {{
+                        await tick(100);
+                        if (!document.getElementById("txprepfetchbtn").disabled) break;
+                    }}
+                    var errText = document.getElementById("txpreperror").textContent;
+                    assert(!errText, "Live Testnet4 fetch error: " + errText);
+                    var items = document.querySelectorAll("#txpreputxolist .tx-utxo-item").length;
+                    assert(items >= 1, "Live Testnet4 should return >=1 real UTXO, got " + items);
+                    assert(getComputedStyle(document.getElementById("txprepfees")).display === "block", "Live Testnet4 recommended fees displayed");
+                    liveChecks.testnet4 = "OK (" + items + " live UTXOs on " + liveT4.address.slice(0, 14) + "...)";
+                }}
+
+                // 2) 真实 Mutinynet (30s) 公网 API + CORS 端到端查询
+                var liveMut = {json.dumps(live_mutinynet)};
+                var mutTargetAddr = (liveMut && liveMut.address) ? liveMut.address : {json.dumps(test_src["segwitAddress"])};
+                if (!{json.dumps(offline_mode)}) {{
+                    document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="mutinynet"]').click();
+                    document.getElementById("txprepaddr").value = mutTargetAddr;
+                    document.getElementById("txprepfetchbtn").click();
+                    for (var w2 = 0; w2 < 80; w2++) {{
+                        await tick(100);
+                        if (!document.getElementById("txprepfetchbtn").disabled) break;
+                    }}
+                    var errText2 = document.getElementById("txpreperror").textContent;
+                    assert(!errText2, "Live Mutinynet fetch error: " + errText2);
+                    var items2 = document.querySelectorAll("#txpreputxolist .tx-utxo-item").length;
+                    liveChecks.mutinynet = "OK (" + items2 + " live UTXOs on " + mutTargetAddr.slice(0, 14) + "...)";
+                }}
+
+                // 3) 完整 Testnet4 水龙头演练全流程闭环（脑钱包生成 tb1q -> 一键填入 -> 模拟水龙头入账 -> 账单 -> 离线签名 -> 广播）
+                document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="testnet4"]').click();
+                document.getElementById("tabbrainwallet").click();
+                document.getElementById("brainpassphrase").value = {json.dumps("Regression Faucet Testnet4 Source 2026!@#")};
+                document.getElementById("brainpassphraseconfirm").value = {json.dumps("Regression Faucet Testnet4 Source 2026!@#")};
+                document.getElementById("brainview").click();
+                var genTb1q = document.getElementById("brainbtcsegwitaddress").textContent;
+                var genWif = document.getElementById("brainbtcprivwif").textContent;
+                assert(genTb1q === {json.dumps(test_src["segwitAddress"])}, "Testnet4 brain wallet tb1q mismatch");
+                assert(genWif === {json.dumps(test_src["privateKeyWif"])}, "Testnet4 brain wallet WIF mismatch");
+
+                // 模拟水龙头向 genTb1q 打入 0.001 tBTC（不绕过任何 CAPTCHA）
+                var t4Requests = [];
+                window.fetch = function (url, opts) {{
+                    t4Requests.push(String(url));
+                    if (url === "https://mempool.space/testnet4/api/address/" + encodeURIComponent(genTb1q) + "/utxo") {{
+                        return Promise.resolve({{
+                            ok: true, status: 200,
+                            json: () => Promise.resolve([{{ txid: "f4".repeat(32), vout: 0, value: 100000, status: {{ confirmed: true }} }}])
+                        }});
+                    }}
+                    if (url === "https://mempool.space/testnet4/api/v1/fees/recommended") {{
+                        return Promise.resolve({{
+                            ok: true, status: 200,
+                            json: () => Promise.resolve({{ fastestFee: 1, halfHourFee: 1, economyFee: 1 }})
+                        }});
+                    }}
+                    if (url === "https://mempool.space/testnet4/api/tx" && opts && opts.method === "POST") {{
+                        var txid = TxSigner.inspectRawTx(opts.body, true).txid;
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(txid) }});
+                    }}
+                    return Promise.reject(new Error("Unexpected Testnet4 URL: " + url));
+                }};
+
+                document.getElementById("tabtxsigner").click();
+                document.getElementById("txstepbtnprep").click();
+                // 点击测试网专属快捷按钮「填入当前测试网脑钱包地址」
+                assert(getComputedStyle(document.getElementById("txprepfillbrain")).display !== "none", "Fill testnet brain addr button visible");
+                document.getElementById("txprepfillbrain").click();
+                assert(document.getElementById("txprepaddr").value === genTb1q, "Filled testnet brain tb1q addr");
+
+                document.getElementById("txprepfetchbtn").click();
+                await tick(60);
+                assert(document.getElementById("txprepsumin").textContent === "0.001 BTC", "Faucet UTXO 0.001 tBTC loaded");
+
+                // 转出至两个全新 Testnet4 地址（tb1q + tb1p）
+                var tRow1 = document.querySelector("#txprepoutlist .tx-output-row");
+                tRow1.querySelector(".tx-out-addr").value = {json.dumps(test_dst1["segwitAddress"])};
+                tRow1.querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                tRow1.querySelector(".tx-out-amount").value = "0.0004";
+                tRow1.querySelector(".tx-out-amount").dispatchEvent(new Event("input"));
+                document.getElementById("txprepaddout").click();
+                var tRows = document.querySelectorAll("#txprepoutlist .tx-output-row");
+                tRows[1].querySelector(".tx-out-addr").value = {json.dumps(test_dst2_p2tr)};
+                tRows[1].querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                tRows[1].querySelector(".tx-fill-rem-btn").click();
+
+                document.getElementById("txprepbuildbtn").click();
+                document.getElementById("txprepsendtosign").click();
+                document.getElementById("txloadbrainwif").click();
+                document.getElementById("txsignbtn").click();
+                assert(document.getElementById("txresultarea").classList.contains("visible"), "Testnet4 TX signed");
+                var t4Txid = document.getElementById("txsignedtxid").textContent.trim();
+
+                document.getElementById("txfillbroadcast").click();
+                var t4Preview = document.getElementById("txbroadcastpreview").innerHTML;
+                assert(t4Preview.indexOf("TESTNET · Testnet4") !== -1, "Preview shows TESTNET · Testnet4");
+                assert(t4Preview.indexOf({json.dumps(test_dst1["segwitAddress"])}) !== -1, "Preview decodes tb1q dest");
+                assert(t4Preview.indexOf({json.dumps(test_dst2_p2tr)}) !== -1, "Preview decodes tb1p dest");
+
+                document.getElementById("txbroadcastbtn").click();
+                await tick(60);
+                var t4Br = document.getElementById("txbroadcastresult");
+                assert(t4Br.classList.contains("success"), "Testnet4 broadcast succeeded");
+                var t4Href = t4Br.querySelector("a.tx-br-link").getAttribute("href");
+                assert(t4Href === "https://mempool.space/testnet4/tx/" + t4Txid, "Testnet4 explorer URL exact match: " + t4Href);
+
+                return {{ ok: true, liveChecks: liveChecks, t4Txid: t4Txid, t4Requests: t4Requests }};
+            }})()
+            """)
+            assert r_faucet_live["ok"] is True
+            assert not cdp.exceptions and not cdp.console_errors, f"Console/Runtime errors: {cdp.exceptions} {cdp.console_errors}"
+            print(f"  [PASS] 4 条演练链切换与水龙头链接正常；实盘 API/CORS: {r_faucet_live['liveChecks']}")
+            print(f"  [PASS] Testnet4 全流程闭环通过（TXID={r_faucet_live['t4Txid'][:16]}..., 请求全部走 mempool.space/testnet4/api）")
+
+            # -----------------------------------------------------------------
+            # Test 3: 离线单文件版 (.html) 在脏测试网状态下导出 -> 审查脱敏 -> Chrome file:// 实测运行
+            # -----------------------------------------------------------------
+            print("\n=== [Layer 3] 离线单文件版 (.html) 导出脱敏审计 + Chrome file:// 离线实测 ===")
+            exported_html = cdp.eval("""
+            (async function () {
+                // 恢复原生 fetch 以便读取本地 css/lib/js 资源打包
+                window.fetch = window.__origFetch;
+                // 故意保持当前处于「水龙头测试网 + 已生成私钥 + 已签名交易」的脏状态，验证导出是否彻底清洗
+                return await OfflineExport.buildStandaloneHtml();
+            })()
+            """)
+            assert isinstance(exported_html, str) and len(exported_html) > 400000, "Exported HTML too small"
+            # 严格审计导出的单文件 HTML 绝无任何敏感信息或外部资源依赖
+            forbidden_global = [
+                test_src["privateKeyWif"],
+                test_src["segwitAddress"],
+                main_src["privateKeyWif"],
+                main_src["segwitAddress"],
+                "Regression Faucet Testnet4 Source",
+                "Regression Mainnet Source Passphrase",
+                "0.008 BTC",
+                "0.001 BTC",
+                'src="lib/',
+                'src="js/',
+                'href="css/',
+            ]
+            for leak in forbidden_global:
+                assert leak not in exported_html, f"PRIVACY/DEPENDENCY LEAK in exported standalone HTML: {leak!r}"
+
+            # 剥离内联 <script> / <style> 后，审计纯 DOM 标记绝不残留测试网节点、测试网链接或 is-testnet 状态
+            dom_only_html = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", exported_html, flags=re.S | re.I)
+            forbidden_dom = [
+                'class="is-testnet"',
+                'value="mutinynet"',
+                "mempool.space/testnet4/tx/push",
+                "mempool.space/testnet/tx/push",
+                "mutinynet.com/tx/push",
+            ]
+            for leak in forbidden_dom:
+                assert leak not in dom_only_html, f"TESTNET DOM LEAK in exported standalone HTML: {leak!r}"
+            assert 'href="https://mempool.space/tx/push"' in dom_only_html, "Mainnet push link missing in exported DOM"
+            assert 'id="downloadoffline"' not in dom_only_html, "Download button must be stripped in offline export"
+            assert 'data-standalone="true"' in dom_only_html, "Standalone marker missing"
+
+            with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as ef:
+                ef.write(exported_html)
+                offline_path = ef.name
+
+            try:
+                cdp.navigate("file://" + offline_path)
+                r_off = cdp.eval(f"""
+                (function () {{
+                    function assert(cond, msg) {{ if (!cond) throw new Error(msg); }}
+                    assert(location.protocol === "file:", "Running under file://");
+                    assert(BrainWallet.isTestnet() === false, "Standalone export MUST boot in Mainnet BTC mode");
+                    assert(getComputedStyle(document.getElementById("testnet")).display === "none", "Testnet banner hidden in export");
+                    assert(document.getElementById("protocolstatus").className === "status-good", "file:// status-good shown");
+                    assert(document.getElementById("downloadoffline") === null, "No download button inside offline file");
+
+                    // 在完全离线的 file:// 单文件里生成主网脑钱包 + 离线签名一笔主网交易
+                    document.getElementById("brainpassphrase").value = {json.dumps("Regression Mainnet Source Passphrase 2026!@#")};
+                    document.getElementById("brainpassphraseconfirm").value = {json.dumps("Regression Mainnet Source Passphrase 2026!@#")};
+                    document.getElementById("brainview").click();
+                    assert(document.getElementById("brainbtcsegwitaddress").textContent === {json.dumps(main_src["segwitAddress"])}, "Offline file Mainnet bc1q exact match");
+                    assert(Bitcoin.KeyPool.length() === 0, "Offline file KeyPool empty");
+
+                    document.getElementById("brainuseforsign").click();
+                    document.getElementById("txmanualtoggle").click();
+                    var inRow = document.querySelector("#txinputslist .tx-input-row");
+                    inRow.querySelector(".tx-in-txid").value = "33".repeat(32);
+                    inRow.querySelector(".tx-in-vout").value = "0";
+                    inRow.querySelector(".tx-in-amount").value = "0.01";
+                    inRow.querySelector(".tx-in-amount").dispatchEvent(new Event("input"));
+
+                    var outRow = document.querySelector("#txoutputslist .tx-output-row");
+                    outRow.querySelector(".tx-out-addr").value = {json.dumps(main_dst1["segwitAddress"])};
+                    outRow.querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                    outRow.querySelector(".tx-fill-rem-btn").click();
+
+                    document.getElementById("txsignbtn").click();
+                    assert(document.getElementById("txresultarea").classList.contains("visible"), "Offline file signing succeeded");
+                    return {{ ok: true, txid: document.getElementById("txsignedtxid").textContent.trim() }};
+                }})()
+                """)
+                assert r_off["ok"] is True
+                assert not cdp.exceptions and not cdp.console_errors, f"file:// errors: {cdp.exceptions} {cdp.console_errors}"
+                print(f"  [PASS] 脏测试网状态下导出离线单文件（{len(exported_html):,} B）零隐私/零测试网残留")
+                print(f"  [PASS] 导出单文件在 Chrome file:// 离线实测：默认主网 + 脑钱包 + 离线签名通过（TXID={r_off['txid'][:16]}...）")
+            finally:
+                os.unlink(offline_path)
+    finally:
+        server.stop()
+
+
+def main():
+    offline_mode = "--offline" in sys.argv
+    t0 = time.time()
+    run_layer1_crypto_and_i18n()
+    run_layer2_and_3_browser_e2e(offline_mode=offline_mode)
+    elapsed = time.time() - t0
+    print(f"\n============================================================")
+    print(f"ALL REGRESSION TESTS PASSED in {elapsed:.2f}s!")
+    print(f"============================================================")
+
+
+if __name__ == "__main__":
+    main()

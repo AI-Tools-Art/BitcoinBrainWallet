@@ -830,6 +830,7 @@
 			if (reqEpoch !== networkEpoch) return;
 			showPrepError("txpreperror", t("txPrepFetchErr") + (err && err.message ? err.message : String(err)));
 		}).then(function () {
+			if (reqEpoch !== networkEpoch) return;
 			if (btn) btn.disabled = false;
 			if (btnLabel) btnLabel.textContent = t("txPrepFetchBtn");
 		});
@@ -1937,6 +1938,7 @@
 			lastBroadcastState = { ok: false, error: (err && err.message) ? err.message : String(err) };
 			renderBroadcastResult();
 		}).then(function () {
+			if (reqEpoch !== networkEpoch) return;
 			if (btn) btn.disabled = false;
 			if (btnLabel) btnLabel.textContent = t("txBroadcastBtn");
 		});
@@ -2257,13 +2259,33 @@
 				prepState.lastFees = null;
 				prepState.lastBillJson = "";
 				var utxoBox = document.getElementById("txpreputxobox");
+				var utxoListEl = document.getElementById("txpreputxolist");
 				var builder = document.getElementById("txprepbuilder");
 				var billRes = document.getElementById("txprepbillresult");
+				var billJsonEl = document.getElementById("txprepbilljson");
+				var billQrEl = document.getElementById("txprepbillqr");
+				var billQrMetaEl = document.getElementById("txprepbillqrmeta");
 				var feesEl = document.getElementById("txprepfees");
 				if (utxoBox) utxoBox.style.display = "none";
+				if (utxoListEl) utxoListEl.innerHTML = "";
 				if (builder) builder.style.display = "none";
 				if (billRes) billRes.classList.remove("visible");
-				if (feesEl) feesEl.style.display = "none";
+				if (billJsonEl) billJsonEl.textContent = "";
+				if (billQrEl) billQrEl.innerHTML = "";
+				if (billQrMetaEl) billQrMetaEl.textContent = "";
+				if (feesEl) {
+					feesEl.textContent = "";
+					feesEl.style.display = "none";
+				}
+				// 恢复在途查询/广播按钮的可用状态，防止旧网络的慢请求锁死新网络按钮
+				var pFetchBtn = document.getElementById("txprepfetchbtn");
+				var pFetchLbl = document.getElementById("txprepfetchlabel");
+				if (pFetchBtn) pFetchBtn.disabled = false;
+				if (pFetchLbl) pFetchLbl.textContent = t("txPrepFetchBtn");
+				var brBtn = document.getElementById("txbroadcastbtn");
+				var brLbl = document.getElementById("txbroadcastbtnlabel");
+				if (brBtn) brBtn.disabled = false;
+				if (brLbl) brLbl.textContent = t("txBroadcastBtn");
 				showPrepError("txpreperror", "");
 				showPrepError("txprepbuilderr", "");
 
