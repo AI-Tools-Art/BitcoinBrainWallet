@@ -36,9 +36,96 @@
 	}
 
 	var isTestnetActive = false;
+	var activeTestChain = "testnet4";
+	var networkListeners = [];
 	var lastDerivedCompressed = null;
 	var lastDerivedWallet = null;
 	var copyTimers = [];
+
+	var TEST_CHAINS = {
+		testnet4: {
+			id: "testnet4",
+			faucets: [
+				{ label: "mempool.space Testnet4 Faucet ↗", url: "https://mempool.space/testnet4/faucet" },
+				{ label: "coinfaucet.eu (Testnet4) ↗", url: "https://coinfaucet.eu/en/btc-testnet4/" }
+			],
+			explorer: { label: "mempool.space/testnet4 ↗", url: "https://mempool.space/testnet4" }
+		},
+		mutinynet: {
+			id: "mutinynet",
+			faucets: [
+				{ label: "faucet.mutinynet.com ↗", url: "https://faucet.mutinynet.com" }
+			],
+			explorer: { label: "mutinynet.com ↗", url: "https://mutinynet.com" }
+		},
+		testnet3: {
+			id: "testnet3",
+			faucets: [
+				{ label: "coinfaucet.eu (Testnet3) ↗", url: "https://coinfaucet.eu/en/btc-testnet/" }
+			],
+			explorer: { label: "mempool.space/testnet ↗", url: "https://mempool.space/testnet" }
+		},
+		signet: {
+			id: "signet",
+			faucets: [
+				{ label: "alt.signetfaucet.com ↗", url: "https://alt.signetfaucet.com" }
+			],
+			explorer: { label: "mempool.space/signet ↗", url: "https://mempool.space/signet" }
+		}
+	};
+
+	function renderFaucetBanner() {
+		var banner = document.getElementById("testnet");
+		var titleEl = document.getElementById("testnettitle");
+		if (titleEl) {
+			titleEl.textContent = t("testnetActivated");
+		}
+		if (banner) {
+			banner.style.display = isTestnetActive ? "block" : "none";
+		}
+
+		var mainBtn = document.getElementById("netbtnmainnet");
+		var faucetBtn = document.getElementById("netbtnfaucet");
+		if (mainBtn && mainBtn.classList) {
+			if (!isTestnetActive) mainBtn.classList.add("active");
+			else mainBtn.classList.remove("active");
+			mainBtn.setAttribute("aria-pressed", !isTestnetActive ? "true" : "false");
+		}
+		if (faucetBtn && faucetBtn.classList) {
+			if (isTestnetActive) faucetBtn.classList.add("active");
+			else faucetBtn.classList.remove("active");
+			faucetBtn.setAttribute("aria-pressed", isTestnetActive ? "true" : "false");
+		}
+
+		if (document.body && document.body.classList) {
+			if (isTestnetActive) document.body.classList.add("is-testnet");
+			else document.body.classList.remove("is-testnet");
+		}
+
+		var chainButtons = document.querySelectorAll ? document.querySelectorAll("#faucetchainbar .faucet-chain-btn[data-chain]") : [];
+		for (var i = 0; i < chainButtons.length; i++) {
+			var isAct = chainButtons[i].getAttribute("data-chain") === activeTestChain;
+			if (chainButtons[i].classList) {
+				if (isAct) chainButtons[i].classList.add("active");
+				else chainButtons[i].classList.remove("active");
+			}
+			chainButtons[i].setAttribute("aria-pressed", isAct ? "true" : "false");
+		}
+
+		var linksEl = document.getElementById("faucetlinks");
+		var chainCfg = TEST_CHAINS[activeTestChain] || TEST_CHAINS.testnet4;
+		if (linksEl && chainCfg) {
+			var html = "";
+			for (var f = 0; f < chainCfg.faucets.length; f++) {
+				var fc = chainCfg.faucets[f];
+				html += '<a class="faucet-link" href="' + fc.url + '" target="_blank" rel="noopener noreferrer">' + fc.label + "</a>";
+			}
+			if (chainCfg.explorer) {
+				html += '<a class="faucet-link" href="' + chainCfg.explorer.url + '" target="_blank" rel="noopener noreferrer">' + chainCfg.explorer.label + "</a>";
+			}
+			linksEl.innerHTML = html;
+		}
+	}
 
 	function copyTextToClipboard(text) {
 		if (!text) return Promise.resolve(false);
@@ -126,6 +213,87 @@
 	var BrainWallet = {
 		minPassphraseLength: 15,
 
+		isTestnet: function () {
+			return isTestnetActive;
+		},
+
+		getTestChain: function () {
+			return activeTestChain;
+		},
+
+		onNetworkChange: function (listener) {
+			if (typeof listener === "function") {
+				networkListeners.push(listener);
+			}
+		},
+
+		setNetworkMode: function (enableTestnet, chainName, silent) {
+			var prevTestnet = isTestnetActive;
+			var prevChain = activeTestChain;
+
+			isTestnetActive = !!enableTestnet;
+			if (chainName && TEST_CHAINS[chainName]) {
+				activeTestChain = chainName;
+			}
+
+			Bitcoin.Address.networkVersion = isTestnetActive ? 0x6F : 0x00;
+			Bitcoin.ECKey.privateKeyPrefix = isTestnetActive ? 0xEF : 0x80;
+
+			renderFaucetBanner();
+
+			// 如果主网/测试网发生切换且当前已展示派生结果，立即按新网络重算或清空，杜绝跨网地址混用
+			if (prevTestnet !== isTestnetActive) {
+				var keyArea = document.getElementById("brainkeyarea");
+				if (keyArea && keyArea.classList.contains("visible")) {
+					var passphraseInput = document.getElementById("brainpassphrase");
+					var confirmInput = document.getElementById("brainpassphraseconfirm");
+					var showCheckbox = document.getElementById("brainpassphraseshow");
+					var compressedCheckbox = document.getElementById("braincompressed");
+					var key = passphraseInput ? String(passphraseInput.value || "") : "";
+					var keyConfirm = confirmInput ? String(confirmInput.value || "") : "";
+					var canRederive = key.length >= BrainWallet.minPassphraseLength &&
+						((showCheckbox && showCheckbox.checked) || key === keyConfirm);
+					if (canRederive) {
+						var compressed = compressedCheckbox ? !!compressedCheckbox.checked : true;
+						var wallet = BrainWallet.deriveWallet(key, compressed);
+						lastDerivedCompressed = compressed;
+						lastDerivedWallet = wallet;
+						document.getElementById("brainbtcaddress").textContent = wallet.address;
+						document.getElementById("brainbtcsegwitaddress").textContent = wallet.segwitAddress;
+						document.getElementById("brainbtcprivwif").textContent = wallet.privateKeyWif;
+						BrainWallet.updateSegwitNote(compressed);
+						var qrMap = {
+							brainqrcodepublic: wallet.address,
+							brainqrcodeprivate: wallet.privateKeyWif
+						};
+						if (compressed && wallet.segwitAddress) {
+							qrMap.brainqrcodesegwit = wallet.segwitAddress;
+						} else {
+							document.getElementById("brainqrcodesegwit").innerHTML = "";
+						}
+						global.QRCodeHelper.showQrCode(qrMap);
+						resetCopyButtons();
+					} else {
+						BrainWallet.clear();
+					}
+				}
+			}
+
+			if (!silent && (prevTestnet !== isTestnetActive || prevChain !== activeTestChain)) {
+				var payload = {
+					isTestnet: isTestnetActive,
+					testChain: activeTestChain,
+					networkChanged: prevTestnet !== isTestnetActive,
+					chainChanged: prevChain !== activeTestChain
+				};
+				for (var i = 0; i < networkListeners.length; i++) {
+					try {
+						networkListeners[i](payload);
+					} catch (e) {}
+				}
+			}
+		},
+
 		getLastWallet: function () {
 			if (!lastDerivedWallet) return null;
 			return {
@@ -201,12 +369,7 @@
 				warningEl.textContent = t("passphraseWarning");
 			}
 
-			if (isTestnetActive) {
-				var banner = document.getElementById("testnet");
-				if (banner) {
-					banner.textContent = t("testnetActivated");
-				}
-			}
+			renderFaucetBanner();
 
 			var keyArea = document.getElementById("brainkeyarea");
 			if (keyArea && keyArea.classList.contains("visible") && lastDerivedCompressed !== null) {
@@ -318,14 +481,17 @@
 
 		checkTestnetMode: function () {
 			var params = getQueryString();
-			if (params.testnet === "true" || params.testnet === "1") {
-				isTestnetActive = true;
-				var banner = document.getElementById("testnet");
-				banner.textContent = t("testnetActivated");
-				banner.style.display = "block";
-				Bitcoin.Address.networkVersion = 0x6F;
-				Bitcoin.ECKey.privateKeyPrefix = 0xEF;
+			var chainParam = String(params.chain || params.network || "").toLowerCase();
+			if (TEST_CHAINS[chainParam]) {
+				activeTestChain = chainParam;
 			}
+			var enableTest =
+				params.testnet === "true" ||
+				params.testnet === "1" ||
+				params.faucet === "true" ||
+				params.faucet === "1" ||
+				!!TEST_CHAINS[chainParam];
+			BrainWallet.setNetworkMode(enableTest, activeTestChain, true);
 		},
 
 		init: function () {
@@ -380,6 +546,38 @@
 
 			if (global.I18n && typeof global.I18n.onChange === "function") {
 				global.I18n.onChange(BrainWallet.updateDynamicText);
+			}
+
+			var mainNetBtn = document.getElementById("netbtnmainnet");
+			var faucetNetBtn = document.getElementById("netbtnfaucet");
+			var backToMainBtn = document.getElementById("netbacktomain");
+			if (mainNetBtn) {
+				mainNetBtn.addEventListener("click", function () {
+					BrainWallet.setNetworkMode(false);
+				});
+			}
+			if (faucetNetBtn) {
+				faucetNetBtn.addEventListener("click", function () {
+					BrainWallet.setNetworkMode(true, activeTestChain);
+				});
+			}
+			if (backToMainBtn) {
+				backToMainBtn.addEventListener("click", function () {
+					BrainWallet.setNetworkMode(false);
+				});
+			}
+			if (document.querySelectorAll) {
+				var chainButtons = document.querySelectorAll("#faucetchainbar .faucet-chain-btn[data-chain]");
+				for (var c = 0; c < chainButtons.length; c++) {
+					(function (btn) {
+						btn.addEventListener("click", function () {
+							var ch = btn.getAttribute("data-chain");
+							if (ch && TEST_CHAINS[ch]) {
+								BrainWallet.setNetworkMode(true, ch);
+							}
+						});
+					})(chainButtons[c]);
+				}
 			}
 
 			BrainWallet.checkTestnetMode();

@@ -109,7 +109,6 @@
 		}
 
 		var clearTextIds = [
-			"testnet",
 			"brainwarning",
 			"brainbtcaddress",
 			"brainbtcsegwitaddress",
@@ -121,9 +120,6 @@
 			var el = root.querySelector("#" + clearTextIds[i]);
 			if (el) {
 				el.textContent = "";
-				if (clearTextIds[i] === "testnet") {
-					el.removeAttribute("style");
-				}
 				if (clearTextIds[i] === "protocolstatus") {
 					el.className = "";
 				}
@@ -131,6 +127,33 @@
 					el.className = "key-note";
 				}
 			}
+		}
+
+		// 重置网络模式回到默认「主网 BTC」
+		var bodyEl = root.querySelector("body");
+		if (bodyEl) bodyEl.classList.remove("is-testnet");
+		var testnetBanner = root.querySelector("#testnet");
+		if (testnetBanner) {
+			testnetBanner.style.display = "none";
+			testnetBanner.setAttribute("style", "display: none;");
+		}
+		var netMainBtn = root.querySelector("#netbtnmainnet");
+		var netFaucetBtn = root.querySelector("#netbtnfaucet");
+		if (netMainBtn) { netMainBtn.classList.add("active"); netMainBtn.setAttribute("aria-pressed", "true"); }
+		if (netFaucetBtn) { netFaucetBtn.classList.remove("active"); netFaucetBtn.setAttribute("aria-pressed", "false"); }
+		var chainBtns = root.querySelectorAll("#faucetchainbar .faucet-chain-btn[data-chain]");
+		for (var cbIdx = 0; cbIdx < chainBtns.length; cbIdx++) {
+			var isDef = chainBtns[cbIdx].getAttribute("data-chain") === "testnet4";
+			if (isDef) chainBtns[cbIdx].classList.add("active");
+			else chainBtns[cbIdx].classList.remove("active");
+			chainBtns[cbIdx].setAttribute("aria-pressed", isDef ? "true" : "false");
+		}
+		var faucetLinksEl = root.querySelector("#faucetlinks");
+		if (faucetLinksEl) faucetLinksEl.innerHTML = "";
+		var prepFillBrain = root.querySelector("#txprepfillbrain");
+		if (prepFillBrain) {
+			prepFillBrain.style.display = "none";
+			prepFillBrain.setAttribute("style", "display: none;");
 		}
 
 		var clearHtmlIds = ["brainqrcodepublic", "brainqrcodesegwit", "brainqrcodeprivate"];

@@ -64,12 +64,11 @@
 3. **③ 链上广播（联网端）**：
    - 扫描离线屏幕二维码或复制 Raw TX Hex 粘贴至广播区，先**本地离线预解析核对 TXID**，确认一致后点击广播（支持 `mempool.space` / `blockstream.info` / `blockchain.com` / `blockchair.com` API 及手动广播链接）。广播过程**仅发送公开的已签名 Raw TX Hex**，绝不涉及任何口令或私钥。
 
-### 5. 测试网模式（可选）
-如需在比特币测试网（Testnet）演练，可在本地 `file://` 地址后加上参数 `?testnet=1` 或 `?testnet=true`，例如：
-```text
-file:///你的路径/index.html?testnet=1
-```
-开启后页面顶部会出现红色 `测试网模式已激活 (TESTNET)` 横幅。
+### 5. 一键水龙头演练模式（免费在测试链走通全流程）
+想在零风险环境下体验「生成脑钱包 → 收币 → 准备待签名账单 → 离线签名 → 广播上链」完整流程？
+- 点击页面左上角的 **`主网 BTC` / `水龙头测试网`** 一键切换按钮（也可通过 URL 参数 `?faucet=1`、`?testnet=1` 或 `?chain=testnet4|mutinynet|testnet3|signet` 打开）。
+- 切换后顶部会出现橙色水龙头演练横幅，支持在 **Testnet4（推荐 · mempool.space 官方水龙头）**、**Mutinynet（30 秒极速出块 Signet）**、**Testnet3（多节点经典测试网）**、**Signet** 之间一键切换，并内置对应水龙头与区块浏览器入口。
+- 测试网使用与比特币主网完全一致的 secp256k1 / BIP173 / BIP143 密码学与交易格式（地址前缀为 `tb1q...` / `m...` / `n...`，WIF 私钥为 `c...` / `9...`），测试币无真实价值，演练完成后点击「切回主网 BTC」即可恢复主网模式。
 
 ---
 

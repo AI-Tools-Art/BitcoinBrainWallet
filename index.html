@@ -9,6 +9,20 @@
 <body>
 	<div id="main">
 		<div class="lang-bar">
+			<div class="network-control">
+				<div id="networkswitcher" class="network-switcher" role="group" aria-label="Network Mode">
+					<button type="button" id="netbtnmainnet" class="net-btn active" data-network="mainnet" aria-pressed="true">
+						<span class="net-dot dot-main" aria-hidden="true"></span>
+						<span data-i18n="netMainnet">主网 BTC</span>
+					</button>
+					<button type="button" id="netbtnfaucet" class="net-btn net-btn-faucet" data-network="testnet" aria-pressed="false">
+						<svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M8 2.2C8 2.2 3.8 7.1 3.8 10.1a4.2 4.2 0 1 0 8.4 0C12.2 7.1 8 2.2 8 2.2z"/>
+						</svg>
+						<span data-i18n="netFaucet">水龙头测试网</span>
+					</button>
+				</div>
+			</div>
 			<div class="lang-control">
 				<span class="lang-label">
 					<svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
@@ -48,7 +62,29 @@
 			<div id="tagline" data-i18n="tagline">开源 JavaScript 比特币脑钱包工具</div>
 		</header>
 
-		<div id="testnet"></div>
+		<div id="testnet" class="faucet-banner" role="region" aria-label="Faucet Testnet Mode">
+			<div class="faucet-banner-top">
+				<div class="faucet-banner-title">
+					<span class="faucet-pill-badge" data-i18n="faucetBadge">TESTNET</span>
+					<span id="testnettitle" data-i18n="testnetActivated">水龙头测试网模式已激活（免费演练 · 测试币无真实价值）</span>
+				</div>
+				<button type="button" id="netbacktomain" class="btn btn-faucet-exit" data-i18n="faucetBackToMain">切回主网 BTC</button>
+			</div>
+			<div class="faucet-chain-row">
+				<span class="faucet-row-label" data-i18n="faucetChainLabel">演练链：</span>
+				<div id="faucetchainbar" class="faucet-chain-bar" role="group" aria-label="Test Chain">
+					<button type="button" class="faucet-chain-btn active" data-chain="testnet4" aria-pressed="true">Testnet4</button>
+					<button type="button" class="faucet-chain-btn" data-chain="mutinynet" aria-pressed="false">Mutinynet (30s)</button>
+					<button type="button" class="faucet-chain-btn" data-chain="testnet3" aria-pressed="false">Testnet3</button>
+					<button type="button" class="faucet-chain-btn" data-chain="signet" aria-pressed="false">Signet</button>
+				</div>
+			</div>
+			<div class="faucet-links-row">
+				<span class="faucet-row-label" data-i18n="faucetGetCoinsLabel">免费领测试币：</span>
+				<span id="faucetlinks" class="faucet-links"></span>
+			</div>
+			<div class="faucet-guide-row" data-i18n="faucetWalkthroughHint">演练流程：① 下方「脑钱包」生成 tb1q 地址 → ② 点水龙头免费领测试币 → ③「离线签名 &amp; 广播」第 ① 步查收款打包账单 → ④ 第 ② 步离线签名并第 ③ 步链上广播</div>
+		</div>
 
 		<section id="brainwallet-container" class="app-card">
 			<div class="panel-header">
@@ -301,6 +337,7 @@
 					<div class="form-field">
 						<div class="field-header">
 							<label class="label" for="txprepaddr" data-i18n="txPrepAddrLabel">要花钱的脑钱包公开地址（支持 bc1q... 或 1...）</label>
+							<button type="button" class="btn btn-mini-accent" id="txprepfillbrain" style="display: none;" data-i18n="txPrepFillTestBrain">填入当前测试网脑钱包地址</button>
 						</div>
 						<div class="tx-prep-query-row">
 							<input type="text" id="txprepaddr" class="text-input tx-mono-input" autocomplete="off" spellcheck="false" placeholder="输入或粘贴你的比特币收款地址（非私钥）" data-i18n-placeholder="txPrepAddrPlaceholder">

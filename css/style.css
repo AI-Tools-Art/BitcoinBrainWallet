@@ -20,11 +20,117 @@ html, body {
 	max-width: 860px;
 }
 
-/* ===== Language Utility Bar ===== */
+/* ===== Top Utility Bar (Network Switch + Language Switch) ===== */
 .lang-bar {
 	display: flex;
-	justify-content: flex-end;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
 	margin-bottom: 12px;
+}
+
+.network-control {
+	display: inline-flex;
+	align-items: center;
+}
+
+.network-switcher {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px;
+	background-color: #e9f0eb;
+	border: 1px solid #d2dfd5;
+	border-radius: 9px;
+}
+
+.net-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 11px;
+	border: 1.5px solid transparent;
+	border-radius: 6px;
+	background: transparent;
+	color: #465a4c;
+	font-family: inherit;
+	font-size: 12.5px;
+	font-weight: 700;
+	cursor: pointer;
+	user-select: none;
+	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.net-btn:hover:not(.active) {
+	background-color: #ffffff;
+	color: #1c271f;
+	border-color: #bdd4c2;
+}
+
+.net-btn:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 3px rgba(0, 153, 0, 0.28);
+}
+
+.net-btn.active {
+	background-color: #ffffff;
+	color: #007500;
+	border-color: #009900;
+	box-shadow: 0 1px 3px rgba(0, 110, 0, 0.16);
+}
+
+.net-btn-faucet:hover:not(.active) {
+	border-color: #f3c178;
+	color: #9a4a00;
+}
+
+.net-btn-faucet.active {
+	background-color: #fff7e6;
+	color: #9a4a00;
+	border-color: #e68a00;
+	box-shadow: 0 1px 4px rgba(217, 119, 6, 0.24);
+}
+
+.net-btn-faucet:focus-visible {
+	box-shadow: 0 0 0 3px rgba(230, 138, 0, 0.32);
+}
+
+.net-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	display: inline-block;
+	flex-shrink: 0;
+}
+
+.net-dot.dot-main {
+	background-color: #009900;
+}
+
+body.is-testnet {
+	background-color: #faf6ef;
+}
+
+body.is-testnet #logo .logo-main {
+	color: #b45309;
+}
+
+body.is-testnet #logo .logo-sub {
+	background-color: #f5e6cc;
+	color: #7c3f00;
+}
+
+body.is-testnet .panel-header {
+	background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+}
+
+body.is-testnet .panel-tab.active {
+	color: #9a4a00;
+}
+
+body.is-testnet .app-card {
+	border-color: #ebd3ad;
 }
 
 .lang-control {
@@ -151,13 +257,150 @@ html, body {
 
 #testnet {
 	display: none;
-	background-color: #ff9800;
-	color: #1f1400;
-	border-radius: 8px;
-	font-weight: 700;
-	padding: 10px 14px;
+	text-align: left;
+	background: linear-gradient(135deg, #fff8eb 0%, #ffefd2 100%);
+	color: #5c2d00;
+	border: 1.5px solid #e69d2c;
+	border-radius: 12px;
+	padding: 13px 16px;
 	margin: 0 auto 16px auto;
-	box-shadow: 0 2px 8px rgba(255, 152, 0, 0.25);
+	box-shadow: 0 4px 14px rgba(217, 119, 6, 0.14);
+}
+
+.faucet-banner-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.faucet-banner-title {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	font-size: 14px;
+	font-weight: 800;
+	color: #7c3800;
+}
+
+.faucet-pill-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background-color: #d97706;
+	color: #ffffff;
+	font-size: 11px;
+	font-weight: 800;
+	letter-spacing: 0.6px;
+}
+
+.btn-faucet-exit {
+	padding: 5px 11px;
+	font-size: 12.5px;
+	font-weight: 700;
+	background-color: #ffffff;
+	color: #0b6e13;
+	border: 1.5px solid #96c79c;
+	border-radius: 7px;
+	cursor: pointer;
+}
+
+.btn-faucet-exit:hover {
+	background-color: #eef8ef;
+	border-color: #009900;
+}
+
+.faucet-chain-row,
+.faucet-links-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 8px;
+	font-size: 13px;
+}
+
+.faucet-row-label {
+	font-weight: 700;
+	color: #7c3f00;
+	white-space: nowrap;
+}
+
+.faucet-chain-bar {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+.faucet-chain-btn {
+	padding: 4px 10px;
+	border-radius: 6px;
+	border: 1.5px solid #e2b46b;
+	background-color: rgba(255, 255, 255, 0.72);
+	color: #6b3700;
+	font-family: inherit;
+	font-size: 12.5px;
+	font-weight: 700;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.faucet-chain-btn:hover:not(.active) {
+	background-color: #ffffff;
+	border-color: #d97706;
+}
+
+.faucet-chain-btn.active {
+	background-color: #d97706;
+	border-color: #b45309;
+	color: #ffffff;
+	box-shadow: 0 1px 4px rgba(180, 83, 9, 0.25);
+}
+
+.faucet-links {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.faucet-link {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 9px;
+	border-radius: 6px;
+	background-color: #ffffff;
+	border: 1px solid #e5bd7c;
+	color: #9a4a00;
+	font-weight: 700;
+	font-size: 12.5px;
+	text-decoration: none;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.faucet-link:hover {
+	background-color: #fff3db;
+	border-color: #d97706;
+	text-decoration: underline;
+}
+
+.faucet-guide-row {
+	font-size: 12.5px;
+	line-height: 1.55;
+	color: #6d3d08;
+	background-color: rgba(255, 255, 255, 0.62);
+	border: 1px dashed #e3b267;
+	border-radius: 8px;
+	padding: 7px 10px;
+}
+
+html[dir="rtl"] #testnet {
+	text-align: right;
 }
 
 /* ===== Main Application Card ===== */
@@ -1274,13 +1517,13 @@ html[dir="rtl"] .tx-select {
 /* Step 1 Online Watch-Only Builder */
 .tx-prep-query-row {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 170px auto;
+	grid-template-columns: minmax(0, 1fr) 215px auto;
 	gap: 8px;
 	align-items: stretch;
 }
 
 .tx-prep-node {
-	min-width: 150px;
+	min-width: 185px;
 }
 
 .tx-prep-fees {
@@ -2580,6 +2823,7 @@ html[dir="rtl"] .key-info .output {
 	}
 
 	.lang-bar,
+	#testnet,
 	.site-header,
 	.panel-header,
 	.commands,
