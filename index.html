@@ -307,6 +307,8 @@
 							<select id="txprepnode" class="text-input tx-select tx-prep-node">
 								<option value="mempool">mempool.space</option>
 								<option value="blockstream">blockstream.info</option>
+								<option value="blockchain">blockchain.com</option>
+								<option value="blockchair">blockchair.com</option>
 							</select>
 							<button type="button" class="btn btn-primary" id="txprepfetchbtn">
 								<span id="txprepfetchlabel" data-i18n="txPrepFetchBtn">查询可花收款记录</span>
@@ -627,6 +629,8 @@
 							<select id="txbroadcastnode" class="text-input tx-select">
 								<option value="mempool">mempool.space (API)</option>
 								<option value="blockstream">blockstream.info (API)</option>
+								<option value="blockchain">blockchain.com (API)</option>
+								<option value="blockchair">blockchair.com (API)</option>
 							</select>
 						</div>
 						<button type="button" class="btn btn-primary" id="txbroadcastbtn">
@@ -642,9 +646,13 @@
 
 					<div class="tx-manual-links">
 						<span data-i18n="txBroadcastManualHint">或前往公共节点手动粘贴广播：</span>
-						<a id="txlinkmempool" href="https://mempool.space/tx/push" target="_blank" rel="noopener noreferrer">mempool.space/tx/push ↗</a>
+						<a id="txlinkmempool" href="https://mempool.space/tx/push" target="_blank" rel="noopener noreferrer">mempool.space ↗</a>
 						<span aria-hidden="true">·</span>
-						<a id="txlinkblockstream" href="https://blockstream.info/tx/push" target="_blank" rel="noopener noreferrer">blockstream.info/tx/push ↗</a>
+						<a id="txlinkblockstream" href="https://blockstream.info/tx/push" target="_blank" rel="noopener noreferrer">blockstream.info ↗</a>
+						<span aria-hidden="true">·</span>
+						<a id="txlinkblockchain" href="https://www.blockchain.com/explorer/assets/btc/broadcast-transaction" target="_blank" rel="noopener noreferrer">blockchain.com ↗</a>
+						<span aria-hidden="true">·</span>
+						<a id="txlinkblockchair" href="https://blockchair.com/broadcast" target="_blank" rel="noopener noreferrer">blockchair.com ↗</a>
 					</div>
 				</div>
 			</div>

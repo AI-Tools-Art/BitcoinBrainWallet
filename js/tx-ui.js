@@ -7,6 +7,7 @@
 (function (global) {
 	var API_NODES = {
 		mempool: {
+			kind: "esplora",
 			mainnetBase: "https://mempool.space/api",
 			testnetBase: "https://mempool.space/testnet/api",
 			mainnetExplorer: "https://mempool.space/tx/",
@@ -15,12 +16,31 @@
 			testnetPush: "https://mempool.space/testnet/tx/push"
 		},
 		blockstream: {
+			kind: "esplora",
 			mainnetBase: "https://blockstream.info/api",
 			testnetBase: "https://blockstream.info/testnet/api",
 			mainnetExplorer: "https://blockstream.info/tx/",
 			testnetExplorer: "https://blockstream.info/testnet/tx/",
 			mainnetPush: "https://blockstream.info/tx/push",
 			testnetPush: "https://blockstream.info/testnet/tx/push"
+		},
+		blockchain: {
+			kind: "blockchain",
+			mainnetBase: "https://blockchain.info",
+			testnetBase: "https://testnet.blockchain.info",
+			mainnetExplorer: "https://www.blockchain.com/explorer/transactions/btc/",
+			testnetExplorer: "https://www.blockchain.com/explorer/transactions/btc-testnet/",
+			mainnetPush: "https://www.blockchain.com/explorer/assets/btc/broadcast-transaction",
+			testnetPush: "https://www.blockchain.com/explorer/assets/btc-testnet/broadcast-transaction"
+		},
+		blockchair: {
+			kind: "blockchair",
+			mainnetBase: "https://api.blockchair.com/bitcoin",
+			testnetBase: "https://api.blockchair.com/bitcoin/testnet",
+			mainnetExplorer: "https://blockchair.com/bitcoin/transaction/",
+			testnetExplorer: "https://blockchair.com/bitcoin/testnet/transaction/",
+			mainnetPush: "https://blockchair.com/broadcast",
+			testnetPush: "https://blockchair.com/broadcast"
 		}
 	};
 
@@ -359,6 +379,151 @@
 		el.style.display = msg ? "block" : "none";
 	}
 
+	// 按所选节点适配器查询地址未花费收款记录（统一返回 [{ txid, vout, value, confirmed }]）
+	function fetchUtxosByProvider(nodeKey, addr, testnet) {
+		var node = API_NODES[nodeKey] || API_NODES.mempool;
+		var base = testnet ? node.testnetBase : node.mainnetBase;
+
+		if (node.kind === "blockchain") {
+			var bcUrl = base + "/unspent?active=" + encodeURIComponent(addr) + "&limit=250&cors=true";
+			return global.fetch(bcUrl).then(function (r) {
+				return r.text().then(function (txt) {
+					var clean = String(txt || "").trim();
+					// blockchain.info 在地址无 UTXO 时可能返回 500 + "No free outputs to spend"
+					if (!r.ok) {
+						if (clean.toLowerCase().indexOf("no free outputs") !== -1) {
+							return [];
+						}
+						throw new Error(clean || ("HTTP " + r.status));
+					}
+					var data = JSON.parse(clean);
+					var outputs = (data && Array.isArray(data.unspent_outputs)) ? data.unspent_outputs : [];
+					return outputs.map(function (u) {
+						return {
+							txid: String(u.tx_hash_big_endian || "").toLowerCase(),
+							vout: Number(u.tx_output_n),
+							value: Number(u.value),
+							confirmed: Number(u.confirmations || 0) > 0
+						};
+					});
+				});
+			});
+		}
+
+		if (node.kind === "blockchair") {
+			var chairUrl = base + "/dashboards/address/" + encodeURIComponent(addr) + "?limit=0,100";
+			return global.fetch(chairUrl).then(function (r) {
+				return r.text().then(function (txt) {
+					var parsed = null;
+					try { parsed = JSON.parse(txt); } catch (e) {}
+					if (!r.ok || !parsed || !parsed.data) {
+						var ctxErr = (parsed && parsed.context && parsed.context.error) ? parsed.context.error : "";
+						throw new Error(ctxErr || String(txt || "").trim() || ("HTTP " + r.status));
+					}
+					var entry = parsed.data[addr];
+					if (!entry) {
+						var keys = Object.keys(parsed.data);
+						entry = keys.length ? parsed.data[keys[0]] : null;
+					}
+					var list = (entry && Array.isArray(entry.utxo)) ? entry.utxo : [];
+					return list.map(function (u) {
+						return {
+							txid: String(u.transaction_hash || u.txid || "").toLowerCase(),
+							vout: Number(u.index),
+							value: Number(u.value),
+							confirmed: Number(u.block_id) > 0
+						};
+					});
+				});
+			});
+		}
+
+		// 默认 Esplora 协议（mempool.space / blockstream.info）
+		var esploraUrl = base + "/address/" + encodeURIComponent(addr) + "/utxo";
+		return global.fetch(esploraUrl).then(function (r) {
+			if (!r.ok) {
+				return r.text().then(function (txt) { throw new Error(String(txt || "").trim() || ("HTTP " + r.status)); });
+			}
+			return r.json();
+		}).then(function (list) {
+			return Array.isArray(list) ? list.map(function (u) {
+				return {
+					txid: String(u.txid || "").toLowerCase(),
+					vout: Number(u.vout),
+					value: Number(u.value),
+					confirmed: !!(u.status && u.status.confirmed)
+				};
+			}) : [];
+		});
+	}
+
+	// 按所选节点适配器广播已签名 Raw TX Hex（统一返回 { ok, txid?, error? }）
+	function broadcastByProvider(nodeKey, rawHex, expectedTxid, testnet) {
+		var node = API_NODES[nodeKey] || API_NODES.mempool;
+		var base = testnet ? node.testnetBase : node.mainnetBase;
+
+		if (node.kind === "blockchain") {
+			var bcPushUrl = base + "/pushtx?cors=true";
+			return global.fetch(bcPushUrl, {
+				method: "POST",
+				headers: { "Content-Type": "application/x-www-form-urlencoded" },
+				body: "tx=" + encodeURIComponent(rawHex)
+			}).then(function (resp) {
+				return resp.text().then(function (txt) {
+					var clean = String(txt || "").trim();
+					if (resp.ok) {
+						var txid = /^[0-9a-fA-F]{64}$/.test(clean) ? clean.toLowerCase() : (expectedTxid || clean);
+						return { ok: true, txid: txid };
+					}
+					return { ok: false, error: clean || ("HTTP " + resp.status) };
+				});
+			});
+		}
+
+		if (node.kind === "blockchair") {
+			var chairPushUrl = base + "/push/transaction";
+			return global.fetch(chairPushUrl, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ data: rawHex })
+			}).then(function (resp) {
+				return resp.text().then(function (txt) {
+					var parsed = null;
+					try { parsed = JSON.parse(txt); } catch (e) {}
+					if (resp.ok && parsed && parsed.data && parsed.data.transaction_hash) {
+						return { ok: true, txid: String(parsed.data.transaction_hash).toLowerCase() };
+					}
+					if (resp.ok && expectedTxid) {
+						return { ok: true, txid: expectedTxid };
+					}
+					var errMsg = (parsed && parsed.context && parsed.context.error)
+						? parsed.context.error
+						: (String(txt || "").trim() || ("HTTP " + resp.status));
+					return { ok: false, error: errMsg };
+				});
+			});
+		}
+
+		// 默认 Esplora 协议（mempool.space / blockstream.info）
+		var esploraPushUrl = base + "/tx";
+		return global.fetch(esploraPushUrl, {
+			method: "POST",
+			headers: { "Content-Type": "text/plain" },
+			body: rawHex
+		}).then(function (resp) {
+			return resp.text().then(function (txt) {
+				var clean = String(txt || "").trim();
+				if (resp.ok && /^[0-9a-fA-F]{64}$/.test(clean)) {
+					return { ok: true, txid: clean.toLowerCase() };
+				}
+				if (resp.ok) {
+					return { ok: true, txid: expectedTxid || clean };
+				}
+				return { ok: false, error: clean || ("HTTP " + resp.status) };
+			});
+		});
+	}
+
 	function handlePrepFetch() {
 		showPrepError("txpreperror", "");
 		showPrepError("txprepbuilderr", "");
@@ -378,19 +543,11 @@
 		}
 
 		var nodeKey = (nodeSelect && API_NODES[nodeSelect.value]) ? nodeSelect.value : "mempool";
-		var node = API_NODES[nodeKey];
-		var apiBase = isTestnet() ? node.testnetBase : node.mainnetBase;
-		var utxoUrl = apiBase + "/address/" + encodeURIComponent(addr) + "/utxo";
 
 		if (btn) btn.disabled = true;
 		if (btnLabel) btnLabel.textContent = t("txPrepFetching");
 
-		var utxoReq = global.fetch(utxoUrl).then(function (r) {
-			if (!r.ok) {
-				return r.text().then(function (txt) { throw new Error(txt || ("HTTP " + r.status)); });
-			}
-			return r.json();
-		});
+		var utxoReq = fetchUtxosByProvider(nodeKey, addr, isTestnet());
 
 		// 尝试同步查询当前推荐费率（失败不影响主流程）
 		var feeUrl = (isTestnet() ? API_NODES.mempool.testnetBase : API_NODES.mempool.mainnetBase) + "/v1/fees/recommended";
@@ -409,7 +566,7 @@
 					txid: u.txid,
 					vout: u.vout,
 					value: Number(u.value),
-					confirmed: !!(u.status && u.status.confirmed),
+					confirmed: !!u.confirmed,
 					checked: true
 				};
 			}) : [];
@@ -1340,12 +1497,20 @@
 
 		var mempoolLink = document.getElementById("txlinkmempool");
 		var blockstreamLink = document.getElementById("txlinkblockstream");
+		var blockchainLink = document.getElementById("txlinkblockchain");
+		var blockchairLink = document.getElementById("txlinkblockchair");
 		var test = isTestnet();
 		if (mempoolLink) {
 			mempoolLink.setAttribute("href", test ? API_NODES.mempool.testnetPush : API_NODES.mempool.mainnetPush);
 		}
 		if (blockstreamLink) {
 			blockstreamLink.setAttribute("href", test ? API_NODES.blockstream.testnetPush : API_NODES.blockstream.mainnetPush);
+		}
+		if (blockchainLink) {
+			blockchainLink.setAttribute("href", test ? API_NODES.blockchain.testnetPush : API_NODES.blockchain.mainnetPush);
+		}
+		if (blockchairLink) {
+			blockchairLink.setAttribute("href", test ? API_NODES.blockchair.testnetPush : API_NODES.blockchair.mainnetPush);
 		}
 	}
 
@@ -1427,9 +1592,10 @@
 			return;
 		}
 
+		var expectedTxid = "";
 		if (global.TxSigner) {
 			try {
-				global.TxSigner.inspectRawTx(rawHex);
+				expectedTxid = global.TxSigner.inspectRawTx(rawHex).txid;
 			} catch (e) {
 				lastBroadcastState = { ok: false, error: t("txBroadcastPreviewInvalid") };
 				renderBroadcastResult();
@@ -1438,29 +1604,17 @@
 		}
 
 		var nodeKey = (nodeSelect && API_NODES[nodeSelect.value]) ? nodeSelect.value : "mempool";
-		var node = API_NODES[nodeKey];
-		var apiUrl = (isTestnet() ? node.testnetBase : node.mainnetBase) + "/tx";
 
 		if (btn) btn.disabled = true;
 		if (btnLabel) btnLabel.textContent = t("txBroadcasting");
 		lastBroadcastState = null;
 		renderBroadcastResult();
 
-		global.fetch(apiUrl, {
-			method: "POST",
-			headers: { "Content-Type": "text/plain" },
-			body: rawHex
-		}).then(function (resp) {
-			return resp.text().then(function (text) {
-				return { ok: resp.ok, status: resp.status, text: String(text || "").trim() };
-			});
-		}).then(function (result) {
-			if (result.ok && /^[0-9a-fA-F]{64}$/.test(result.text)) {
-				lastBroadcastState = { ok: true, txid: result.text.toLowerCase(), nodeKey: nodeKey };
-			} else if (result.ok) {
-				lastBroadcastState = { ok: true, txid: result.text, nodeKey: nodeKey };
+		broadcastByProvider(nodeKey, rawHex, expectedTxid, isTestnet()).then(function (result) {
+			if (result.ok) {
+				lastBroadcastState = { ok: true, txid: result.txid, nodeKey: nodeKey };
 			} else {
-				lastBroadcastState = { ok: false, error: result.text || ("HTTP " + result.status) };
+				lastBroadcastState = { ok: false, error: result.error };
 			}
 			renderBroadcastResult();
 		}).catch(function (err) {
@@ -1771,6 +1925,8 @@
 		loadFromBrainWallet: loadFromBrainWallet,
 		importBillJson: importBillJson,
 		setUnit: setUnit,
+		fetchUtxosByProvider: fetchUtxosByProvider,
+		broadcastByProvider: broadcastByProvider,
 		handleSign: handleSign,
 		handleBroadcast: handleBroadcast,
 		clearSignForm: clearSignForm,
