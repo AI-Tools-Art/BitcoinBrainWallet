@@ -717,6 +717,39 @@ out.cryptoChecks.rfc6979Vector = {
     s: rfcSig.s.toString(16)
 };
 
+// 8. 误贴 WIF 防回显、Bech32 大小写规范化、按链隔离账单校验
+var wifAsAddrCode = "", wifAsAddrDetail = "";
+try { TxSigner.addressToScriptPubKey(w1.privateKeyWif, false); } catch (e) {
+    wifAsAddrCode = e.code; wifAsAddrDetail = e.detail || "";
+}
+out.cryptoChecks.wifRejectedNoEcho = (
+    TxSigner.looksLikeWif(w1.privateKeyWif) === true &&
+    wifAsAddrCode === "PRIVATE_KEY_AS_ADDRESS" &&
+    wifAsAddrDetail === ""
+);
+out.cryptoChecks.bech32Normalized = (
+    TxSigner.normalizeAddress(w1.segwitAddress.toUpperCase()) === w1.segwitAddress &&
+    TxSigner.normalizeAddress(w1.address) === w1.address
+);
+
+var t4Bill = TxSigner.createUnsignedBill({
+    isTestnet: true, chain: "testnet4",
+    fromAddress: out.wallets[PASSPHRASES[0]].testComp.segwitAddress,
+    inputs: [{ txid: "aa".repeat(32), vout: 0, valueSats: 100000, scriptType: "p2wpkh" }],
+    outputs: [{ address: out.wallets[PASSPHRASES[1]].testComp.segwitAddress, valueSats: 99000 }]
+});
+var crossChainRej = false;
+try { TxSigner.parseUnsignedBill(t4Bill.json, true, "mutinynet"); } catch (e) { crossChainRej = (e.code === "BILL_CHAIN_MISMATCH"); }
+var forgedNetChainRej = false;
+try {
+    TxSigner.parseUnsignedBill(JSON.stringify({
+        v: 1, t: "bbw-tx", net: "main", chain: "testnet4",
+        "in": [{ txid: "aa".repeat(32), vout: 0, sats: 100000, type: "p2wpkh" }],
+        out: [{ addr: w2.segwitAddress, sats: 99000 }]
+    }), false, "mainnet");
+} catch (e) { forgedNetChainRej = (e.code === "BILL_CHAIN_MISMATCH" || e.code === "BILL_NETWORK_MISMATCH"); }
+out.cryptoChecks.perChainBillIsolation = (crossChainRej && forgedNetChainRej);
+
 jscPrint(JSON.stringify(out));
 """
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
@@ -974,7 +1007,18 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 // 切换到「离线签名 & 广播」-> 第 ① 步
                 document.getElementById("tabtxsigner").click();
                 document.getElementById("txstepbtnprep").click();
-                document.getElementById("txprepaddr").value = SRC_ADDR;
+
+                // 防误贴私钥：在联网第 ① 步公开地址框粘贴 WIF 私钥 -> 立即自动清空、零网络请求、不回显私钥！
+                fetchLog = [];
+                var prepAddrEl = document.getElementById("txprepaddr");
+                prepAddrEl.value = SRC_WIF;
+                prepAddrEl.dispatchEvent(new Event("input"));
+                assert(prepAddrEl.value === "", "WIF pasted into public Step 1 address field must be immediately cleared");
+                var prepErrText = document.getElementById("txpreperror").textContent;
+                assert(prepErrText.indexOf("WIF") !== -1 && prepErrText.indexOf(SRC_WIF) === -1, "Must warn without echoing WIF");
+                assert(fetchLog.length === 0, "Zero network request when WIF pasted");
+
+                prepAddrEl.value = SRC_ADDR;
 
                 // 逐个验证 blockstream / blockchain / blockchair 不向未选中的 mempool 静默泄漏请求
                 var nonMempool = ["blockstream", "blockchain", "blockchair"];
@@ -1017,13 +1061,14 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 document.getElementById("txprepbuildbtn").click();
                 assert(document.getElementById("txprepbillresult").classList.contains("visible"), "Bill result visible");
                 var billObj = JSON.parse(document.getElementById("txprepbilljson").textContent);
-                assert(billObj.net === "main" && billObj.from === SRC_ADDR && billObj.in.length === 2 && billObj.out.length === 2, "Bill JSON schema valid");
+                assert(billObj.net === "main" && billObj.chain === "mainnet" && billObj.from === SRC_ADDR && billObj.in.length === 2 && billObj.out.length === 2, "Bill JSON schema valid with chain=mainnet");
                 assert(document.querySelectorAll("#txprepbillqr canvas").length === 1, "Bill QR rendered");
 
                 // 直接导入第 ② 步离线签名
                 document.getElementById("txprepsendtosign").click();
                 assert(!document.getElementById("txpanelsign").classList.contains("tx-step-hidden"), "Step 2 active");
                 assert(getComputedStyle(document.getElementById("txconfirmcard")).display === "block", "Confirm card visible");
+                assert(document.getElementById("txconfirmcard").innerHTML.indexOf("主网 BTC") !== -1, "Confirm card explicitly shows Mainnet BTC badge");
                 assert(document.getElementById("txconfirmcard").innerHTML.indexOf("tx-confirm-match ok") !== -1, "Bill source matches loaded brain wallet key");
                 assert(document.getElementById("txsignbtn").disabled === false, "Sign button enabled for normal fee");
 
@@ -1056,11 +1101,11 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 signOuts[1].querySelector(".tx-out-amount").dispatchEvent(new Event("input"));
                 assert(getComputedStyle(document.getElementById("txhighfeegate")).display === "none", "High fee gate hides when normal");
 
-                // 防呆 3：地址复用提醒（临时填入原脑钱包地址）
+                // 防呆 3：地址复用提醒（临时填入原脑钱包地址——特意测试大写 BC1Q 也要触发！）
                 var savedOut1Addr = signOuts[0].querySelector(".tx-out-addr").value;
-                signOuts[0].querySelector(".tx-out-addr").value = SRC_ADDR;
+                signOuts[0].querySelector(".tx-out-addr").value = SRC_ADDR.toUpperCase();
                 signOuts[0].querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
-                assert(getComputedStyle(document.getElementById("txreusewarn")).display === "block", "Address reuse warning must show");
+                assert(getComputedStyle(document.getElementById("txreusewarn")).display === "block", "Uppercase BC1Q address reuse warning must show");
                 signOuts[0].querySelector(".tx-out-addr").value = savedOut1Addr;
                 signOuts[0].querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
                 assert(getComputedStyle(document.getElementById("txreusewarn")).display === "none", "Address reuse warning clears");
@@ -1094,11 +1139,20 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(/^[0-9a-f]{{64}}$/.test(signedTxid), "Valid 64-hex TXID");
                 assert(document.querySelectorAll("#txsignedqr canvas").length === 1, "Signed TX QR canvas rendered");
 
-                // 安全防呆 5：验证广播节点伪造不同 TXID 会被拦截，以及恶意超高费率会被拒绝/钳制
+                // 安全防呆 5：验证广播节点伪造不同 TXID、Wi-Fi 认证页返回 200 HTML 会被拦截，以及恶意超高费率会被拒绝
                 var realMockFetch = window.fetch;
                 window.fetch = function (url, opts) {{
                     if (url === "https://mempool.space/api/tx" && opts && opts.method === "POST") {{
                         return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("f".repeat(64)) }});
+                    }}
+                    if (url === "https://blockstream.info/api/tx" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("<html>Captive Portal Login</html>") }});
+                    }}
+                    if (url === "https://api.blockchair.com/bitcoin/push/transaction" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("<html>Proxy OK</html>") }});
+                    }}
+                    if (url === "https://blockchain.info/pushtx?cors=true" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("<html>Hotel Wi-Fi</html>") }});
                     }}
                     if (url === "https://mempool.space/api/v1/fees/recommended") {{
                         return Promise.resolve({{ ok: true, status: 200, json: () => Promise.resolve({{ fastestFee: 999999, halfHourFee: 999999, economyFee: 999999 }}) }});
@@ -1112,14 +1166,19 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 await tick(60);
                 assert(document.getElementById("txprepfeerate").value === "12", "Absurd fee rate 999999 must be ignored, got " + document.getElementById("txprepfeerate").value);
 
-                // 测试广播节点返回伪造 TXID 被拦截
+                // 测试广播节点返回伪造 TXID 或 200 HTML 认证页均被严格拦截
                 document.getElementById("txstepbtnsign").click();
+                assert(document.getElementById("txsignedmeta").textContent.indexOf("主网 BTC") !== -1, "Signed meta stamps Mainnet BTC");
                 document.getElementById("txfillbroadcast").click();
-                document.getElementById("txbroadcastnode").value = "mempool";
-                document.getElementById("txbroadcastbtn").click();
-                await tick(60);
-                var spoofRes = document.getElementById("txbroadcastresult");
-                assert(spoofRes.classList.contains("error"), "Spoofed TXID from broadcast API must be rejected: " + spoofRes.textContent);
+                assert(document.getElementById("txbroadcastbtnlabel").textContent.indexOf("主网 BTC") !== -1, "Mainnet broadcast button explicitly says 主网 BTC");
+                var badNodes = ["mempool", "blockstream", "blockchair", "blockchain"];
+                for (var bn = 0; bn < badNodes.length; bn++) {{
+                    document.getElementById("txbroadcastnode").value = badNodes[bn];
+                    document.getElementById("txbroadcastbtn").click();
+                    await tick(60);
+                    var spoofRes = document.getElementById("txbroadcastresult");
+                    assert(spoofRes.classList.contains("error"), "Bad/spoofed broadcast response must fail for " + badNodes[bn] + ": " + spoofRes.textContent);
+                }}
                 window.fetch = realMockFetch;
 
                 // 前往第 ③ 步链上广播
@@ -1183,16 +1242,26 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 // 从主网切换到「水龙头测试网」
                 document.getElementById("netbtnfaucet").click();
                 assert(BrainWallet.isTestnet() === true, "Switched to testnet");
-                assert(document.getElementById("txwif").value === "", "Manually entered Mainnet WIF MUST be wiped on switch to Testnet");
                 assert(document.body.classList.contains("is-testnet"), "body.is-testnet set");
                 assert(getComputedStyle(document.getElementById("testnet")).display === "block", "Faucet banner visible");
-                // 验证脑钱包结果已立即重算为测试网格式（tb1q + c...），杜绝残留主网地址
-                assert(document.getElementById("brainbtcsegwitaddress").textContent.indexOf("tb1q") === 0, "Brain wallet re-derived as tb1q");
-                assert(document.getElementById("brainbtcprivwif").textContent.charAt(0) === "c", "Brain wallet WIF re-derived as testnet c...");
+                // 严格密钥隔离：切入水龙头测试网后，主网口令、确认口令、脑钱包派生结果、WIF 必须全部立即擦除，绝不重算为 tb1q / c...！
+                assert(document.getElementById("brainpassphrase").value === "", "Mainnet passphrase MUST be wiped on switch to Testnet");
+                assert(document.getElementById("brainpassphraseconfirm").value === "", "Mainnet confirm passphrase MUST be wiped on switch to Testnet");
+                assert(!document.getElementById("brainkeyarea").classList.contains("visible"), "Mainnet key area MUST be hidden on switch to Testnet");
+                assert(document.getElementById("brainbtcsegwitaddress").textContent === "", "No Mainnet-derived SegWit address carried to Testnet");
+                assert(document.getElementById("brainbtcprivwif").textContent === "", "No Mainnet-derived WIF carried to Testnet");
+                assert(BrainWallet.getLastWallet() === null, "BrainWallet.getLastWallet() MUST return null across network switch");
+                assert(document.getElementById("txwif").value === "", "Manually entered Mainnet WIF MUST be wiped on switch to Testnet");
+                assert(document.getElementById("txbroadcastbtnlabel").textContent.indexOf("TESTNET") !== -1, "Testnet broadcast button explicitly shows TESTNET");
                 // 验证跨网切换后待广播框、观察地址、账单框均已清空
                 assert(document.getElementById("txbroadcasthex").value === "", "txbroadcasthex cleared on switch");
                 assert(document.getElementById("txprepaddr").value === "", "txprepaddr cleared on switch");
                 assert(document.getElementById("tximportbillinput").value === "", "tximportbillinput cleared on switch");
+
+                // 直接调用 API 适配器也拒绝跨网地址
+                var directCrossErr = false;
+                try {{ TxUI.fetchUtxosByProvider("mempool", MAIN_ADDR, true, "testnet4"); }} catch (e) {{ directCrossErr = (e.code === "ADDRESS_NETWORK_MISMATCH"); }}
+                assert(directCrossErr === true, "Direct fetchUtxosByProvider must reject Mainnet addr on Testnet");
 
                 // 测试 1：在测试网下粘贴刚才主网签名的交易并点击广播 -> 必须被强拦截！
                 document.getElementById("txstepbtnbroad").click();
@@ -1245,7 +1314,7 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
             """)
             assert r_iso["ok"] is True
             assert not cdp.exceptions and not cdp.console_errors, f"Console/Runtime errors: {cdp.exceptions} {cdp.console_errors}"
-            print("  [PASS] 主网↔测试网重算/清空、跨网广播硬拦截、跨网账单/地址拒绝、异步竞态丢弃全部通过")
+            print("  [PASS] 主网↔测试网强制擦除口令与私钥、跨网/跨链广播与账单硬拦截、异步竞态丢弃全部通过")
 
             # -----------------------------------------------------------------
             # Test 2.4: 水龙头测试网全流程（4 条演练链切换 + 实盘公网 API/CORS + 完整领币后签名广播闭环）
@@ -1366,7 +1435,22 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 tRows[1].querySelector(".tx-fill-rem-btn").click();
 
                 document.getElementById("txprepbuildbtn").click();
-                document.getElementById("txprepsendtosign").click();
+                var t4BillJsonStr = document.getElementById("txprepbilljson").textContent;
+                var t4BillParsed = JSON.parse(t4BillJsonStr);
+                assert(t4BillParsed.net === "test" && t4BillParsed.chain === "testnet4", "Testnet4 bill must tag chain=testnet4");
+
+                // 跨测试链隔离：切换到 Mutinynet 后尝试导入 Testnet4 账单 -> 必须被拒绝！
+                document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="mutinynet"]').click();
+                document.getElementById("txstepbtnsign").click();
+                document.getElementById("tximportbillinput").value = t4BillJsonStr;
+                document.getElementById("tximportbillbtn").click();
+                assert(document.getElementById("tximportstatus").classList.contains("err"), "Testnet4 bill MUST be rejected on Mutinynet");
+
+                // 切回 Testnet4 重新导入该账单并完成离线签名与广播闭环
+                document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="testnet4"]').click();
+                document.getElementById("tximportbillinput").value = t4BillJsonStr;
+                document.getElementById("tximportbillbtn").click();
+                assert(document.getElementById("tximportstatus").classList.contains("ok"), "Testnet4 bill accepted on Testnet4");
                 document.getElementById("txloadbrainwif").click();
                 document.getElementById("txsignbtn").click();
                 assert(document.getElementById("txresultarea").classList.contains("visible"), "Testnet4 TX signed");
@@ -1559,17 +1643,17 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     if (!ifr || !ifr.contentDocument) return null;
                     var g = ifr.contentDocument.getElementById("frameguard");
                     var m = ifr.contentDocument.getElementById("main");
-                    if (!g || !m) return null;
+                    if (!g) return null;
                     return {
                         guardDisplay: ifr.contentWindow.getComputedStyle(g).display,
-                        mainDisplay: ifr.contentWindow.getComputedStyle(m).display
+                        mainRemoved: (m === null)
                     };
                 })()
                 """, await_promise=False)
-                if res_f and res_f.get("guardDisplay") == "flex" and res_f.get("mainDisplay") == "none":
+                if res_f and res_f.get("guardDisplay") == "flex" and res_f.get("mainRemoved") is True:
                     framed_ok = True
                     break
-            assert framed_ok is True, "Iframe embedding MUST activate #frameguard (flex) and hide #main (none)"
+            assert framed_ok is True, "Iframe embedding MUST activate #frameguard (flex) and remove #main from DOM"
             cdp.console_errors.clear()
             print("  [PASS] file:// 直接打开 index.html 零 CSP 报错；CSP 阻断非法外链与 iframe 点击劫持防护全部通过")
     finally:

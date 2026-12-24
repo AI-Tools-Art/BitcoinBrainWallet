@@ -292,11 +292,45 @@
 		}
 	}
 
+	// 规范化比特币地址用于比对（Bech32 不区分大小写统一转小写，Base58 严格保留大小写）
+	function normalizeAddress(address) {
+		var clean = String(address || "").trim();
+		var lower = clean.toLowerCase();
+		if (lower.indexOf("bc1") === 0 || lower.indexOf("tb1") === 0) {
+			return lower;
+		}
+		return clean;
+	}
+
+	// 检测用户是否误把 WIF 私钥粘贴进了公开地址框（防止私钥回显到错误提示或被发送到联网节点）
+	function looksLikeWif(str) {
+		var clean = String(str || "").trim();
+		if (clean.length < 50 || clean.length > 54) return false;
+		if (!/^[5KL9c][1-9A-HJ-NP-Za-km-z]{49,53}$/.test(clean)) return false;
+		try {
+			var b = Bitcoin.Base58.decode(clean);
+			if (b.length !== 37 && b.length !== 38) return false;
+			var pLen = b.length - 4;
+			var p = b.slice(0, pLen);
+			var chk = dsha256(p);
+			for (var i = 0; i < 4; i++) {
+				if (chk[i] !== b[pLen + i]) return false;
+			}
+			return p[0] === 0x80 || p[0] === 0xef;
+		} catch (e) {
+			return false;
+		}
+	}
+
 	// 将任意标准比特币地址解码为 scriptPubKey
 	function addressToScriptPubKey(address, isTestnet) {
 		var clean = String(address || "").trim();
 		if (!clean) {
 			throw createError("ADDRESS_EMPTY");
+		}
+		// 严禁将 WIF 私钥误当作收款地址，且绝不在错误信息中回显私钥原文
+		if (looksLikeWif(clean)) {
+			throw createError("PRIVATE_KEY_AS_ADDRESS");
 		}
 		if (clean.length > 90) {
 			throw createError("ADDRESS_INVALID", clean.slice(0, 32) + "...");
@@ -338,7 +372,8 @@
 
 		// 2. 尝试 Base58Check (P2PKH / P2SH)，长度上限 40 防止超长输入触发 Base58 BigInteger 拒绝服务
 		if (clean.length < 25 || clean.length > 40) {
-			throw createError("ADDRESS_INVALID", clean);
+			var safeDetail = /^[5KL9c][1-9A-HJ-NP-Za-km-z]{45,}$/.test(clean) ? "[REDACTED]" : clean;
+			throw createError("ADDRESS_INVALID", safeDetail);
 		}
 		var b58;
 		try {
@@ -767,7 +802,7 @@
 			for (var rIdx = 0; rIdx < normOutputs.length; rIdx++) {
 				var rtOut = roundTrip.outputs[rIdx];
 				var expOut = normOutputs[rIdx];
-				if (rtOut.valueSats !== expOut.valueSats || rtOut.address.toLowerCase() !== expOut.address.toLowerCase()) {
+				if (rtOut.valueSats !== expOut.valueSats || normalizeAddress(rtOut.address) !== normalizeAddress(expOut.address)) {
 					throw createError("SIGN_VERIFY_FAILED");
 				}
 			}
@@ -1060,7 +1095,7 @@
 			if (!out || typeof out !== "object") {
 				throw createError("BILL_UNSUPPORTED_FORMAT");
 			}
-			var addr = String(out.address !== undefined ? out.address : (out.addr || "")).trim();
+			var addr = normalizeAddress(out.address !== undefined ? out.address : (out.addr || ""));
 			var decoded = addressToScriptPubKey(addr, isTestnet);
 			var oSats = parseStrictUint(out.valueSats !== undefined ? out.valueSats : out.sats, MAX_SATOSHIS);
 			if (oSats === null || oSats <= 0) {
@@ -1078,6 +1113,19 @@
 			throw createError("INSUFFICIENT_FUNDS");
 		}
 
+		var VALID_TEST_CHAINS = { testnet4: true, mutinynet: true, testnet3: true, signet: true };
+		var billChain = "";
+		if (params.chain !== undefined && params.chain !== null && String(params.chain).trim() !== "") {
+			billChain = String(params.chain).trim().toLowerCase();
+			if (!isTestnet) {
+				if (billChain !== "mainnet") {
+					throw createError("BILL_NETWORK_MISMATCH");
+				}
+			} else if (!VALID_TEST_CHAINS[billChain]) {
+				throw createError(billChain === "mainnet" ? "BILL_NETWORK_MISMATCH" : "BILL_UNSUPPORTED_FORMAT");
+			}
+		}
+
 		var data = {
 			v: 1,
 			t: "bbw-tx",
@@ -1086,8 +1134,13 @@
 			"in": cleanInputs,
 			out: cleanOutputs
 		};
+		if (billChain) {
+			data.chain = billChain;
+		} else if (!isTestnet) {
+			data.chain = "mainnet";
+		}
 		if (params.fromAddress && String(params.fromAddress).trim()) {
-			var cleanFrom = String(params.fromAddress).trim();
+			var cleanFrom = normalizeAddress(params.fromAddress);
 			// 校验账单来源地址必须与账单所属网络严格一致，且其地址脚本类型必须与每一笔输入一致
 			var expectedFromType = detectSpendAddressType(cleanFrom, isTestnet);
 			for (var cIdx = 0; cIdx < cleanInputs.length; cIdx++) {
@@ -1118,7 +1171,7 @@
 	}
 
 	// 解析并严格校验从联网端导入的待签名账单 JSON
-	function parseUnsignedBill(jsonStr, expectedIsTestnet) {
+	function parseUnsignedBill(jsonStr, expectedIsTestnet, expectedChain) {
 		var raw = String(jsonStr || "").trim();
 		if (!raw) {
 			throw createError("BILL_EMPTY");
@@ -1142,6 +1195,10 @@
 		if (expectedIsTestnet !== undefined && billIsTestnet !== !!expectedIsTestnet) {
 			throw createError("BILL_NETWORK_MISMATCH");
 		}
+		var parsedChain = obj.chain ? String(obj.chain).trim().toLowerCase() : "";
+		if (expectedChain && parsedChain && parsedChain !== String(expectedChain).trim().toLowerCase()) {
+			throw createError("BILL_CHAIN_MISMATCH", parsedChain);
+		}
 		if (!Array.isArray(obj["in"]) || obj["in"].length === 0) {
 			throw createError("NO_INPUTS");
 		}
@@ -1152,6 +1209,7 @@
 		// 复用 createUnsignedBill 的严格字段校验逻辑
 		var validated = createUnsignedBill({
 			isTestnet: billIsTestnet,
+			chain: parsedChain,
 			fromAddress: obj.from || "",
 			rbf: obj.rbf !== false,
 			inputs: obj["in"],
@@ -1160,7 +1218,8 @@
 
 		return {
 			isTestnet: billIsTestnet,
-			fromAddress: obj.from ? String(obj.from).trim() : "",
+			chain: validated.data.chain || "",
+			fromAddress: validated.data.from || "",
 			rbf: obj.rbf !== false,
 			inputs: validated.data["in"].map(function (x) {
 				return { txid: x.txid, vout: x.vout, valueSats: x.sats, scriptType: x.type };
@@ -1185,6 +1244,8 @@
 		formatSatsToBtc: formatSatsToBtc,
 		parseWif: parseWif,
 		inspectWif: inspectWif,
+		looksLikeWif: looksLikeWif,
+		normalizeAddress: normalizeAddress,
 		addressToScriptPubKey: addressToScriptPubKey,
 		scriptPubKeyToAddress: scriptPubKeyToAddress,
 		detectSpendAddressType: detectSpendAddressType,

@@ -178,6 +178,120 @@ body.is-testnet .app-card {
 	border-color: #ebd3ad;
 }
 
+body.is-testnet .btn-primary {
+	background: linear-gradient(180deg, #d97706 0%, #b45309 100%);
+	border-color: #9a4405;
+	box-shadow: 0 2px 6px rgba(180, 83, 9, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+body.is-testnet .btn-primary:hover:not(:disabled) {
+	background: linear-gradient(180deg, #c76b05 0%, #9a4405 100%);
+	border-color: #7c3504;
+	box-shadow: 0 4px 12px rgba(180, 83, 9, 0.34);
+}
+
+body.is-testnet .tx-step-btn.active {
+	background-color: #d97706;
+	border-color: #b45309;
+	box-shadow: 0 2px 7px rgba(180, 83, 9, 0.26);
+}
+
+body.is-testnet .tx-confirm-card {
+	border-color: #e6b873;
+	border-inline-start-color: #d97706;
+}
+
+body.is-testnet .tx-confirm-title {
+	color: #9a4a00;
+}
+
+body.is-testnet .tx-result-area {
+	border-color: #e6b873;
+	background-color: #fffaf2;
+}
+
+body.is-testnet .tx-import-card {
+	border-color: #e9c993;
+	background-color: #fffaf0;
+}
+
+body.is-testnet .tx-import-title-row {
+	color: #9a4a00;
+}
+
+body.is-testnet .tx-utxo-item.is-checked {
+	border-color: #d97706;
+	background-color: #fff8eb;
+}
+
+body.is-testnet .tx-unit-btn.active {
+	border-color: #d97706;
+	color: #9a4a00;
+}
+
+.faucet-isolation-warn {
+	margin-top: 8px;
+	padding: 7px 10px;
+	border-radius: 8px;
+	background-color: #fff1f0;
+	border: 1px solid #f0b0a8;
+	color: #8f1d14;
+	font-size: 12.5px;
+	font-weight: 700;
+	line-height: 1.55;
+}
+
+.tx-net-pill {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 800;
+	letter-spacing: 0.3px;
+}
+
+.tx-net-pill.is-main {
+	background-color: #e4f6e7;
+	color: #0b6b14;
+	border: 1px solid #a8d9af;
+}
+
+.tx-net-pill.is-test {
+	background-color: #fff1d6;
+	color: #9a4a00;
+	border: 1px solid #e6b25c;
+}
+
+.tx-confirm-header-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.tx-confirm-header-row .tx-confirm-title {
+	margin-bottom: 0;
+}
+
+.tx-preview-warn {
+	margin-top: 7px;
+	padding: 6px 9px;
+	border-radius: 6px;
+	background-color: #fff3e6;
+	border: 1px solid #ecc287;
+	color: #964900;
+	font-size: 12px;
+	font-weight: 700;
+}
+
+.tx-preview-out-row.is-unusual code {
+	color: #a81515;
+	font-weight: 700;
+}
+
 .lang-control {
 	display: inline-flex;
 	align-items: center;
@@ -2924,6 +3038,7 @@ html[dir="rtl"] .key-info .output {
 	.faucet-chain-row,
 	.faucet-links-row,
 	.faucet-guide-row,
+	.faucet-isolation-warn,
 	.tx-stepper-bar,
 	.tx-prep-section,
 	.tx-sign-section,

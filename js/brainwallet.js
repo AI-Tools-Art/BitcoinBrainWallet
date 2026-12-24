@@ -45,7 +45,10 @@
 		var guard = document.getElementById("frameguard");
 		var mainEl = document.getElementById("main");
 		if (guard) guard.style.display = "flex";
-		if (mainEl) mainEl.style.display = "none";
+		// 彻底从 DOM 移除主应用容器，而不仅是隐藏样式，防止点击劫持或键盘焦点穿透
+		if (mainEl && mainEl.parentNode) {
+			mainEl.parentNode.removeChild(mainEl);
+		}
 		return true;
 	}
 
@@ -206,6 +209,7 @@
 			ta.focus();
 			ta.select();
 			var ok = document.execCommand && document.execCommand("copy");
+			ta.value = "";
 			if (ta.parentNode) {
 				ta.parentNode.removeChild(ta);
 			}
@@ -295,43 +299,13 @@
 			Bitcoin.ECKey.privateKeyPrefix = isTestnetActive ? 0xEF : 0x80;
 
 			renderFaucetBanner();
+			BrainWallet.updatePassphrasePlaceholder();
 
-			// 如果主网/测试网发生切换且当前已展示派生结果，立即按新网络重算或清空，杜绝跨网地址混用
+			// 严格主网/测试网密钥隔离：一旦跨越主网 ↔ 测试网边界，立即彻底擦除口令、私钥与派生结果，
+			// 绝不将主网口令静默重算为测试网地址/WIF（防共用 secp256k1 标量泄漏主网私钥或暴露公钥哈希关联），
+			// 也绝不将测试网临时演练口令带入主网！
 			if (prevTestnet !== isTestnetActive) {
-				var keyArea = document.getElementById("brainkeyarea");
-				if (keyArea && keyArea.classList.contains("visible")) {
-					var passphraseInput = document.getElementById("brainpassphrase");
-					var confirmInput = document.getElementById("brainpassphraseconfirm");
-					var showCheckbox = document.getElementById("brainpassphraseshow");
-					var compressedCheckbox = document.getElementById("braincompressed");
-					var key = passphraseInput ? String(passphraseInput.value || "") : "";
-					var keyConfirm = confirmInput ? String(confirmInput.value || "") : "";
-					var canRederive = key.length >= BrainWallet.minPassphraseLength &&
-						((showCheckbox && showCheckbox.checked) || key === keyConfirm);
-					if (canRederive) {
-						var compressed = compressedCheckbox ? !!compressedCheckbox.checked : true;
-						var wallet = BrainWallet.deriveWallet(key, compressed);
-						lastDerivedCompressed = compressed;
-						lastDerivedWallet = wallet;
-						document.getElementById("brainbtcaddress").textContent = wallet.address;
-						document.getElementById("brainbtcsegwitaddress").textContent = wallet.segwitAddress;
-						document.getElementById("brainbtcprivwif").textContent = wallet.privateKeyWif;
-						BrainWallet.updateSegwitNote(compressed);
-						var qrMap = {
-							brainqrcodepublic: wallet.address,
-							brainqrcodeprivate: wallet.privateKeyWif
-						};
-						if (compressed && wallet.segwitAddress) {
-							qrMap.brainqrcodesegwit = wallet.segwitAddress;
-						} else {
-							document.getElementById("brainqrcodesegwit").innerHTML = "";
-						}
-						global.QRCodeHelper.showQrCode(qrMap);
-						resetCopyButtons();
-					} else {
-						BrainWallet.clear();
-					}
-				}
+				BrainWallet.wipeAllSecrets();
 			}
 
 			if (!silent && (prevTestnet !== isTestnetActive || prevChain !== activeTestChain)) {
@@ -350,12 +324,13 @@
 		},
 
 		getLastWallet: function () {
-			if (!lastDerivedWallet) return null;
+			if (!lastDerivedWallet || lastDerivedWallet.isTestnet !== isTestnetActive) return null;
 			return {
 				address: lastDerivedWallet.address,
 				segwitAddress: lastDerivedWallet.segwitAddress,
 				privateKeyWif: lastDerivedWallet.privateKeyWif,
-				compressed: lastDerivedCompressed
+				compressed: lastDerivedCompressed,
+				isTestnet: lastDerivedWallet.isTestnet
 			};
 		},
 
@@ -479,6 +454,15 @@
 			global.PassphraseEntropy.render(val);
 		},
 
+		updatePassphrasePlaceholder: function () {
+			var passphraseInput = document.getElementById("brainpassphrase");
+			if (!passphraseInput || !passphraseInput.setAttribute) return;
+			passphraseInput.setAttribute(
+				"placeholder",
+				isTestnetActive ? t("passphrasePlaceholderTestnet") : t("passphrasePlaceholder")
+			);
+		},
+
 		updateDynamicText: function () {
 			var warningEl = document.getElementById("brainwarning");
 			if (warningEl) {
@@ -486,6 +470,7 @@
 			}
 
 			renderFaucetBanner();
+			BrainWallet.updatePassphrasePlaceholder();
 
 			var keyArea = document.getElementById("brainkeyarea");
 			if (keyArea && keyArea.classList.contains("visible") && lastDerivedCompressed !== null) {
@@ -513,9 +498,24 @@
 			if (key === keyConfirm || showCheckbox.checked) {
 				if (key.length >= BrainWallet.minPassphraseLength) {
 					var compressed = compressedCheckbox.checked;
-					var wallet = BrainWallet.deriveWallet(key, compressed);
+					// 派生前强制重新对齐全局网络参数与当前活动模式，杜绝任何外部状态漂移
+					Bitcoin.Address.networkVersion = isTestnetActive ? 0x6F : 0x00;
+					Bitcoin.ECKey.privateKeyPrefix = isTestnetActive ? 0xEF : 0x80;
+					var wallet;
+					try {
+						wallet = BrainWallet.deriveWallet(key, compressed);
+					} catch (err) {
+						BrainWallet.clear();
+						global.alert(err && err.message ? err.message : String(err));
+						return;
+					}
 					lastDerivedCompressed = compressed;
-					lastDerivedWallet = wallet;
+					lastDerivedWallet = {
+						address: wallet.address,
+						segwitAddress: wallet.segwitAddress,
+						privateKeyWif: wallet.privateKeyWif,
+						isTestnet: isTestnetActive
+					};
 					lastDerivedWeakInfo = null;
 					if (global.PassphraseEntropy && typeof global.PassphraseEntropy.analyze === "function") {
 						var ent = global.PassphraseEntropy.analyze(key);

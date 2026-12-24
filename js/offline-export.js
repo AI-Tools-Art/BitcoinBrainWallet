@@ -463,7 +463,7 @@
 		var txBroadBtn = root.querySelector("#txbroadcastbtn");
 		if (txBroadBtn) { txBroadBtn.disabled = false; txBroadBtn.removeAttribute("disabled"); }
 		var txBroadLbl = root.querySelector("#txbroadcastbtnlabel");
-		if (txBroadLbl) { txBroadLbl.textContent = "广播交易到比特币网络"; }
+		if (txBroadLbl) { txBroadLbl.textContent = "广播到主网 BTC（真实交易）"; }
 
 		var txWif = root.querySelector("#txwif");
 		if (txWif) {
@@ -619,7 +619,22 @@
 		});
 
 		return Promise.all(tasks).then(function () {
-			return "<!DOCTYPE html>\n" + clone.outerHTML;
+			var finalHtml = "<!DOCTYPE html>\n" + clone.outerHTML;
+			// 导出前自检断言：严防任何当前页面中的口令、WIF 私钥或测试网 DOM 状态泄漏至离线单文件
+			var liveSecretIds = ["brainpassphrase", "brainpassphraseconfirm", "txwif", "brainbtcprivwif"];
+			for (var si = 0; si < liveSecretIds.length; si++) {
+				var sEl = document.getElementById(liveSecretIds[si]);
+				if (!sEl) continue;
+				var sVal = String((sEl.value !== undefined ? sEl.value : sEl.textContent) || "").trim();
+				if (sVal.length >= 8 && finalHtml.indexOf(sVal) !== -1) {
+					throw new Error("Offline export aborted: sensitive secret residue detected");
+				}
+			}
+			var domOnly = finalHtml.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+			if (domOnly.indexOf('class="is-testnet"') !== -1 || domOnly.indexOf('data-standalone="true"') === -1) {
+				throw new Error("Offline export aborted: standalone Mainnet integrity check failed");
+			}
+			return finalHtml;
 		});
 	}
 
@@ -681,6 +696,11 @@
 		},
 
 		init: function () {
+			try {
+				if (global.top && global.self && global.self !== global.top) return;
+			} catch (e) {
+				return;
+			}
 			var btn = document.getElementById("downloadoffline");
 			if (!btn) return;
 			if (document.documentElement.getAttribute("data-standalone") === "true") {

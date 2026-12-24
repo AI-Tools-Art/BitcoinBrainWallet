@@ -240,6 +240,7 @@
 		ADDRESS_EMPTY: "txErrAddressEmpty",
 		ADDRESS_INVALID: "txErrAddressInvalid",
 		ADDRESS_NETWORK_MISMATCH: "txErrAddressNetwork",
+		PRIVATE_KEY_AS_ADDRESS: "txErrWifInPublicField",
 		INVALID_OUTPUT_AMOUNT: "txErrInvalidOutputAmount",
 		INSUFFICIENT_FUNDS: "txErrInsufficientFunds",
 		WATCH_ADDRESS_UNSUPPORTED_TYPE: "txErrWatchUnsupported",
@@ -247,6 +248,7 @@
 		BILL_INVALID_JSON: "txErrBillInvalidJson",
 		BILL_UNSUPPORTED_FORMAT: "txErrBillUnsupported",
 		BILL_NETWORK_MISMATCH: "txErrBillNetwork",
+		BILL_CHAIN_MISMATCH: "txErrBillChainMismatch",
 		BILL_SCRIPT_MISMATCH: "txErrBillScriptMismatch",
 		BILL_KEY_MISMATCH: "txErrBillKeyMismatch",
 		BROADCAST_NETWORK_MISMATCH: "txErrBroadcastNetworkMismatch"
@@ -383,6 +385,7 @@
 			ta.focus();
 			ta.select();
 			var ok = document.execCommand && document.execCommand("copy");
+			ta.value = "";
 			if (ta.parentNode) ta.parentNode.removeChild(ta);
 			return !!ok;
 		} catch (e) {
@@ -698,13 +701,25 @@
 		return { fastestFee: fast, halfHourFee: half, economyFee: econ };
 	}
 
+	function normalizeAddr(addr) {
+		if (global.TxSigner && typeof global.TxSigner.normalizeAddress === "function") {
+			return global.TxSigner.normalizeAddress(addr);
+		}
+		return String(addr || "").trim();
+	}
+
 	// 按所选节点适配器查询地址未花费收款记录（统一返回 [{ txid, vout, value, confirmed }]）
 	function fetchUtxosByProvider(nodeKey, addr, testnet, chain) {
 		var ep = resolveNodeEndpoints(nodeKey, testnet, chain);
 		var base = ep.base;
+		var normAddr = normalizeAddr(addr);
+		// 即使被直接调用，也强制断言查询地址与目标网络严格匹配且非私钥
+		if (global.TxSigner && typeof global.TxSigner.detectSpendAddressType === "function") {
+			global.TxSigner.detectSpendAddressType(normAddr, !!testnet);
+		}
 
 		if (ep.kind === "blockchain") {
-			var bcUrl = base + "/unspent?active=" + encodeURIComponent(addr) + "&limit=250&cors=true";
+			var bcUrl = base + "/unspent?active=" + encodeURIComponent(normAddr) + "&limit=250&cors=true";
 			return fetchWithTimeout(bcUrl).then(function (r) {
 				return r.text().then(function (txt) {
 					var clean = String(txt || "").trim();
@@ -731,7 +746,7 @@
 		}
 
 		if (ep.kind === "blockchair") {
-			var chairUrl = base + "/dashboards/address/" + encodeURIComponent(addr) + "?limit=0,100";
+			var chairUrl = base + "/dashboards/address/" + encodeURIComponent(normAddr) + "?limit=0,100";
 			return fetchWithTimeout(chairUrl).then(function (r) {
 				return r.text().then(function (txt) {
 					var parsed = null;
@@ -740,7 +755,7 @@
 						var ctxErr = (parsed && parsed.context && parsed.context.error) ? parsed.context.error : "";
 						throw new Error(ctxErr || String(txt || "").trim() || ("HTTP " + r.status));
 					}
-					var entry = parsed.data[addr];
+					var entry = parsed.data[normAddr] || parsed.data[addr];
 					if (!entry) {
 						var keys = Object.keys(parsed.data);
 						entry = keys.length ? parsed.data[keys[0]] : null;
@@ -760,7 +775,7 @@
 		}
 
 		// 默认 Esplora 协议（mempool.space / blockstream.info / mutinynet.com）
-		var esploraUrl = base + "/address/" + encodeURIComponent(addr) + "/utxo";
+		var esploraUrl = base + "/address/" + encodeURIComponent(normAddr) + "/utxo";
 		return fetchWithTimeout(esploraUrl).then(function (r) {
 			if (!r.ok) {
 				return r.text().then(function (txt) { throw new Error(String(txt || "").trim() || ("HTTP " + r.status)); });
@@ -809,9 +824,14 @@
 						if (verified === false) {
 							return { ok: false, error: t("txErrBroadcastTxidMismatch") };
 						}
-						var txid = verified || expectedTxid;
-						if (!txid) return { ok: false, error: t("txErrBroadcastTxidMismatch") };
-						return { ok: true, txid: txid };
+						// blockchain.info 成功时返回 64 位 TXID 或 "Transaction Submitted"，拒绝任意 200 HTML（如 Wi-Fi 认证页）
+						if (verified) {
+							return { ok: true, txid: verified };
+						}
+						if (expectedTxid && /^transaction submitted\b/i.test(clean)) {
+							return { ok: true, txid: expectedTxid };
+						}
+						return { ok: false, error: t("txErrBroadcastBadResponse") };
 					}
 					return { ok: false, error: clean || ("HTTP " + resp.status) };
 				});
@@ -835,8 +855,8 @@
 						}
 						return { ok: true, txid: verified };
 					}
-					if (resp.ok && expectedTxid) {
-						return { ok: true, txid: expectedTxid };
+					if (resp.ok) {
+						return { ok: false, error: t("txErrBroadcastBadResponse") };
 					}
 					var errMsg = (parsed && parsed.context && parsed.context.error)
 						? parsed.context.error
@@ -846,7 +866,7 @@
 			});
 		}
 
-		// 默认 Esplora 协议（mempool.space / blockstream.info / mutinynet.com）
+		// 默认 Esplora 协议（mempool.space / blockstream.info / mutinynet.com）：必须严格返回匹配的 64 位 TXID
 		var esploraPushUrl = base + "/tx";
 		return fetchWithTimeout(esploraPushUrl, {
 			method: "POST",
@@ -860,9 +880,10 @@
 					if (verified === false) {
 						return { ok: false, error: t("txErrBroadcastTxidMismatch") };
 					}
-					var txid = verified || expectedTxid;
-					if (!txid) return { ok: false, error: t("txErrBroadcastTxidMismatch") };
-					return { ok: true, txid: txid };
+					if (!verified) {
+						return { ok: false, error: t("txErrBroadcastBadResponse") };
+					}
+					return { ok: true, txid: verified };
 				}
 				return { ok: false, error: clean || ("HTTP " + resp.status) };
 			});
@@ -882,7 +903,13 @@
 		var activeChain = reqTestnet ? getTestChain() : "mainnet";
 		var reqEpoch = networkEpoch;
 
-		var addr = String(addrInput.value || "").trim();
+		var addr = normalizeAddr(addrInput.value);
+		// 防呆：如果用户在联网步骤误粘贴了 WIF 私钥，立即清空输入框并给出高危告警，绝不联网查询也不回显私钥
+		if (global.TxSigner.looksLikeWif && global.TxSigner.looksLikeWif(addr)) {
+			addrInput.value = "";
+			showPrepError("txpreperror", t("txErrWifInPublicField"));
+			return;
+		}
 		var spendType;
 		try {
 			spendType = global.TxSigner.detectSpendAddressType(addr, reqTestnet);
@@ -1128,7 +1155,8 @@
 		showPrepError("txprepbuilderr", "");
 		if (!global.TxSigner) return;
 		var curTestnet = isTestnet();
-		if (prepState.isTestnet !== curTestnet) {
+		var curChain = curTestnet ? getTestChain() : "mainnet";
+		if (prepState.isTestnet !== curTestnet || prepState.chain !== curChain) {
 			showPrepError("txprepbuilderr", t("txErrBillNetwork"));
 			return;
 		}
@@ -1139,6 +1167,7 @@
 		try {
 			var bill = global.TxSigner.createUnsignedBill({
 				isTestnet: curTestnet,
+				chain: curChain,
 				fromAddress: prepState.address,
 				rbf: rbfEl ? !!rbfEl.checked : true,
 				inputs: selected,
@@ -1462,7 +1491,9 @@
 		if (!global.TxSigner) return false;
 
 		try {
-			var bill = global.TxSigner.parseUnsignedBill(text, isTestnet());
+			var curTestnet = isTestnet();
+			var curChain = curTestnet ? getTestChain() : "mainnet";
+			var bill = global.TxSigner.parseUnsignedBill(text, curTestnet, curChain);
 			importedFromAddress = bill.fromAddress || "";
 			importedBillMissingFrom = !importedFromAddress;
 
@@ -1557,10 +1588,17 @@
 			return;
 		}
 
-		var html = '<div class="tx-confirm-title">' + escapeHtml(t("txConfirmCardTitle")) + "</div>";
+		var testNow = isTestnet();
+		var netBadgeText = testNow ? t("txConfirmNetTest", { net: getActiveNetworkDisplay() }) : t("txConfirmNetMain");
+		var html =
+			'<div class="tx-confirm-header-row">' +
+				'<div class="tx-confirm-title">' + escapeHtml(t("txConfirmCardTitle")) + "</div>" +
+				'<span class="tx-net-pill ' + (testNow ? "is-test" : "is-main") + '">' + escapeHtml(netBadgeText) + "</span>" +
+			"</div>";
 
 		if (importedFromAddress && currentKeyInfo) {
-			var matched = (importedFromAddress === currentKeyInfo.p2wpkhAddress || importedFromAddress === currentKeyInfo.p2pkhAddress);
+			var normFrom = normalizeAddr(importedFromAddress);
+			var matched = (normFrom === normalizeAddr(currentKeyInfo.p2wpkhAddress) || normFrom === normalizeAddr(currentKeyInfo.p2pkhAddress));
 			html += '<div class="tx-confirm-match ' + (matched ? "ok" : "warn") + '">' +
 				escapeHtml(matched ? t("txConfirmAddrMatch") : t("txConfirmAddrMismatch", { billAddr: importedFromAddress })) +
 			"</div>";
@@ -1642,7 +1680,8 @@
 				if (o.valueSats > 0 && o.valueSats < o.dustLimit) hasDust = true;
 			}
 			if (currentKeyInfo && o.address) {
-				if (o.address === currentKeyInfo.p2wpkhAddress || o.address === currentKeyInfo.p2pkhAddress) {
+				var normOutAddr = normalizeAddr(o.address);
+				if (normOutAddr === normalizeAddr(currentKeyInfo.p2wpkhAddress) || normOutAddr === normalizeAddr(currentKeyInfo.p2pkhAddress)) {
 					hasReuse = true;
 				}
 			}
@@ -1756,7 +1795,8 @@
 
 		// 若来自导入账单且声明了来源地址，强制核对当前私钥与账单来源地址一致，避免用错私钥签出无效交易
 		if (importedFromAddress && currentKeyInfo) {
-			var keyMatchesBill = (importedFromAddress === currentKeyInfo.p2wpkhAddress || importedFromAddress === currentKeyInfo.p2pkhAddress);
+			var normBillFrom = normalizeAddr(importedFromAddress);
+			var keyMatchesBill = (normBillFrom === normalizeAddr(currentKeyInfo.p2wpkhAddress) || normBillFrom === normalizeAddr(currentKeyInfo.p2pkhAddress));
 			if (!keyMatchesBill) {
 				showSignError(t("txErrBillKeyMismatch", { billAddr: importedFromAddress }));
 				return;
@@ -1810,7 +1850,9 @@
 
 		if (metaEl) {
 			var kind = res.isSegWit ? t("txMetaSegwit") : t("txMetaLegacy");
+			var resNetLabel = res.isTestnet ? ("TESTNET · " + (res.chain || getTestChain())) : t("netMainnet");
 			metaEl.textContent =
+				"[" + resNetLabel + "] · " +
 				kind + " · " +
 				t("txMetaBytes", { size: res.size, vsize: res.vsize }) + " · " +
 				t("txMetaFee", { fee: res.feeSats.toLocaleString("en-US"), rate: res.feeRate });
@@ -1920,6 +1962,15 @@
 
 		syncProviderControls();
 
+		// 动态同步广播按钮文案，明确标示主网 BTC 或当前测试链，杜绝视觉混淆
+		var brBtn = document.getElementById("txbroadcastbtn");
+		var brLbl = document.getElementById("txbroadcastbtnlabel");
+		if (brLbl && (!brBtn || !brBtn.disabled)) {
+			brLbl.textContent = isTestnet()
+				? t("txBroadcastBtnTest", { net: getActiveNetworkDisplay() })
+				: t("txBroadcastBtnMain");
+		}
+
 		var mempoolLink = document.getElementById("txlinkmempool");
 		var blockstreamLink = document.getElementById("txlinkblockstream");
 		var blockchainLink = document.getElementById("txlinkblockchain");
@@ -1970,15 +2021,25 @@
 			var kind = info.isSegWit ? t("txMetaSegwit") : t("txMetaLegacy");
 			var btc = global.TxSigner.formatSatsToBtc(info.totalOutputSats);
 			var outHtml = "";
+			var unusualReasons = [];
+			if (info.locktime > 0) {
+				unusualReasons.push("nLockTime=" + info.locktime);
+			}
 			if (info.outputs && info.outputs.length) {
 				outHtml += '<div class="tx-preview-outputs"><div class="tx-preview-out-label">' + escapeHtml(t("txBroadcastPreviewOutputs")) + "</div>";
 				for (var oi = 0; oi < info.outputs.length; oi++) {
 					var o = info.outputs[oi];
+					var isUnusual = (o.type === "UNKNOWN" || (o.type === "OP_RETURN" && o.valueSats > 0));
+					if (o.type === "UNKNOWN") unusualReasons.push("UNKNOWN script");
+					if (o.type === "OP_RETURN" && o.valueSats > 0) unusualReasons.push("OP_RETURN burn (" + o.valueSats + " sat)");
 					var addrText = o.address || ("[" + o.type + "]");
-					outHtml += '<div class="tx-preview-out-row"><code>' + escapeHtml(addrText) + '</code><span>' + escapeHtml(global.TxSigner.formatSatsToBtc(o.valueSats)) + " BTC</span></div>";
+					outHtml += '<div class="tx-preview-out-row' + (isUnusual ? " is-unusual" : "") + '"><code>' + escapeHtml(addrText) + '</code><span>' + escapeHtml(global.TxSigner.formatSatsToBtc(o.valueSats)) + " BTC</span></div>";
 				}
 				outHtml += "</div>";
 			}
+			var warnHtml = unusualReasons.length
+				? '<div class="tx-preview-warn">' + escapeHtml(t("txBroadcastWarnUnusual", { detail: unusualReasons.join(", ") })) + "</div>"
+				: "";
 			previewEl.className = "tx-broadcast-preview valid";
 			previewEl.style.display = "block";
 			previewEl.innerHTML =
@@ -1992,7 +2053,8 @@
 					size: info.size,
 					vsize: info.vsize
 				})) + "</div>" +
-				outHtml;
+				outHtml +
+				warnHtml;
 		} catch (e) {
 			previewEl.className = "tx-broadcast-preview invalid";
 			previewEl.style.display = "block";
@@ -2090,7 +2152,11 @@
 		}).then(function () {
 			if (reqEpoch !== networkEpoch) return;
 			if (btn) btn.disabled = false;
-			if (btnLabel) btnLabel.textContent = t("txBroadcastBtn");
+			if (btnLabel) {
+				btnLabel.textContent = isTestnet()
+					? t("txBroadcastBtnTest", { net: getActiveNetworkDisplay() })
+					: t("txBroadcastBtnMain");
+			}
 		});
 	}
 
@@ -2147,8 +2213,16 @@
 	}
 
 	function init() {
+		try {
+			if (global.top && global.self && global.self !== global.top) return;
+		} catch (e) {
+			return;
+		}
 		var txArea = document.getElementById("txarea");
 		if (!txArea) return;
+
+		prepState.isTestnet = isTestnet();
+		prepState.chain = isTestnet() ? getTestChain() : "mainnet";
 
 		// 顶部标签页
 		var tabBrain = document.getElementById("tabbrainwallet");
@@ -2174,6 +2248,16 @@
 		if (stepBroadBtn) stepBroadBtn.addEventListener("click", function () { switchStep("broad"); });
 
 		// 步骤 ① 事件
+		var prepAddrInput = document.getElementById("txprepaddr");
+		if (prepAddrInput) {
+			prepAddrInput.addEventListener("input", function () {
+				var v = String(this.value || "").trim();
+				if (v && global.TxSigner && global.TxSigner.looksLikeWif && global.TxSigner.looksLikeWif(v)) {
+					this.value = "";
+					showPrepError("txpreperror", t("txErrWifInPublicField"));
+				}
+			});
+		}
 		var prepFetchBtn = document.getElementById("txprepfetchbtn");
 		if (prepFetchBtn) prepFetchBtn.addEventListener("click", handlePrepFetch);
 
@@ -2440,7 +2524,11 @@
 				var brBtn = document.getElementById("txbroadcastbtn");
 				var brLbl = document.getElementById("txbroadcastbtnlabel");
 				if (brBtn) brBtn.disabled = false;
-				if (brLbl) brLbl.textContent = t("txBroadcastBtn");
+				if (brLbl) {
+					brLbl.textContent = isTestnet()
+						? t("txBroadcastBtnTest", { net: getActiveNetworkDisplay() })
+						: t("txBroadcastBtnMain");
+				}
 				showPrepError("txpreperror", "");
 				showPrepError("txprepbuilderr", "");
 				var prepWarnEl = document.getElementById("txprephighfeewarn");
@@ -2461,52 +2549,47 @@
 				lastBroadcastState = null;
 				renderBroadcastResult();
 
+				// 无论主网↔测试网切换还是测试网内部切链（如 Testnet4→Mutinynet），都清空待签名账单与已签名结果，防止跨链混签
+				importedFromAddress = "";
+				importedBillMissingFrom = false;
+				var impIn = document.getElementById("tximportbillinput");
+				if (impIn) impIn.value = "";
+				var impSt = document.getElementById("tximportstatus");
+				if (impSt) {
+					impSt.textContent = "";
+					impSt.style.display = "none";
+				}
+				var signInList = document.getElementById("txinputslist");
+				if (signInList) {
+					signInList.innerHTML = "";
+					signInList.appendChild(createInputRow());
+				}
+				var signOutList = document.getElementById("txoutputslist");
+				if (signOutList) {
+					signOutList.innerHTML = "";
+					signOutList.appendChild(createOutputRow({ isPrep: false }));
+				}
+				lastSignedResult = null;
+				hideSignedResult();
+				clearSignError();
+
 				if (ev && ev.networkChanged) {
+					// 跨越主网 ↔ 测试网边界：无条件彻底擦除观察地址与签名私钥（绝不跨网继承或自动重载任何密钥！）
 					var pAddr = document.getElementById("txprepaddr");
 					if (pAddr) pAddr.value = "";
-
-					importedFromAddress = "";
-					importedBillMissingFrom = false;
-					var impIn = document.getElementById("tximportbillinput");
-					if (impIn) impIn.value = "";
-					var impSt = document.getElementById("tximportstatus");
-					if (impSt) {
-						impSt.textContent = "";
-						impSt.style.display = "none";
+					loadedFromBrainNotice = false;
+					currentKeyInfo = null;
+					var wInput = document.getElementById("txwif");
+					var wShow = document.getElementById("txwifshow");
+					if (wInput) {
+						wInput.value = "";
+						wInput.setAttribute("type", "password");
 					}
-
-					var signInList = document.getElementById("txinputslist");
-					if (signInList) {
-						signInList.innerHTML = "";
-						signInList.appendChild(createInputRow());
-					}
-					var signOutList = document.getElementById("txoutputslist");
-					if (signOutList) {
-						signOutList.innerHTML = "";
-						signOutList.appendChild(createOutputRow({ isPrep: false }));
-					}
-
-					lastSignedResult = null;
-					hideSignedResult();
-					clearSignError();
-					// 若私钥来自脑钱包则随网络同步重算；若是手动输入的私钥则立即清空，防止主网私钥在切入水龙头测试网后滞留表单
-					if (loadedFromBrainNotice) {
-						loadFromBrainWallet(true);
-					} else {
-						var wInput = document.getElementById("txwif");
-						var wShow = document.getElementById("txwifshow");
-						if (wInput) {
-							wInput.value = "";
-							wInput.setAttribute("type", "password");
-						}
-						if (wShow) wShow.checked = false;
-					}
+					if (wShow) wShow.checked = false;
 					onWifChanged();
-					refreshRowIndices();
-					updateSummary();
-				} else {
-					refreshRowIndices();
 				}
+				refreshRowIndices();
+				updateSummary();
 				updatePrepSummary();
 				updateEnvNotices();
 			});
