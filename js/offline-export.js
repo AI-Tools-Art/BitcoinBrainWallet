@@ -208,6 +208,92 @@
 			}
 		}
 
+		// 重置标签页回到默认「脑钱包」并彻底清空离线签名与广播区域数据
+		var brainArea = root.querySelector("#brainarea");
+		if (brainArea) brainArea.classList.remove("tab-hidden");
+		var txArea = root.querySelector("#txarea");
+		if (txArea) txArea.classList.add("tab-hidden");
+		var tabBrain = root.querySelector("#tabbrainwallet");
+		if (tabBrain) {
+			tabBrain.classList.add("active");
+			tabBrain.setAttribute("aria-selected", "true");
+		}
+		var tabTx = root.querySelector("#tabtxsigner");
+		if (tabTx) {
+			tabTx.classList.remove("active");
+			tabTx.setAttribute("aria-selected", "false");
+		}
+
+		var txWif = root.querySelector("#txwif");
+		if (txWif) {
+			txWif.value = "";
+			txWif.setAttribute("value", "");
+			txWif.setAttribute("type", "password");
+		}
+		var txWifShow = root.querySelector("#txwifshow");
+		if (txWifShow) {
+			txWifShow.checked = false;
+			txWifShow.removeAttribute("checked");
+		}
+		var txRbf = root.querySelector("#txrbf");
+		if (txRbf) {
+			txRbf.checked = true;
+			txRbf.setAttribute("checked", "");
+		}
+		var txFeeRate = root.querySelector("#txtargetfeerate");
+		if (txFeeRate) {
+			txFeeRate.value = "10";
+			txFeeRate.setAttribute("value", "10");
+		}
+		var txBroadcastHex = root.querySelector("#txbroadcasthex");
+		if (txBroadcastHex) {
+			txBroadcastHex.value = "";
+			txBroadcastHex.textContent = "";
+		}
+		var txResultArea = root.querySelector("#txresultarea");
+		if (txResultArea) {
+			txResultArea.classList.remove("visible");
+		}
+
+		var txClearHtmlIds = [
+			"txderivedinfo",
+			"txinputslist",
+			"txoutputslist",
+			"txsignedqr",
+			"txbroadcastpreview",
+			"txbroadcastresult"
+		];
+		for (var th = 0; th < txClearHtmlIds.length; th++) {
+			var thEl = root.querySelector("#" + txClearHtmlIds[th]);
+			if (thEl) {
+				thEl.innerHTML = "";
+				if (txClearHtmlIds[th] === "txderivedinfo" || txClearHtmlIds[th] === "txbroadcastpreview" || txClearHtmlIds[th] === "txbroadcastresult") {
+					thEl.style.display = "none";
+					thEl.setAttribute("style", "display: none;");
+				}
+			}
+		}
+
+		var txClearTextIds = [
+			"txsafetywarn",
+			"txerror",
+			"txsignedtxid",
+			"txsignedhex",
+			"txsignedmeta",
+			"txsignedqrmeta",
+			"txbroadcastenv"
+		];
+		for (var tt = 0; tt < txClearTextIds.length; tt++) {
+			var ttEl = root.querySelector("#" + txClearTextIds[tt]);
+			if (ttEl) {
+				ttEl.textContent = "";
+				if (txClearTextIds[tt] === "txsafetywarn" || txClearTextIds[tt] === "txerror") {
+					ttEl.style.display = "none";
+					ttEl.setAttribute("style", "display: none;");
+				}
+			}
+		}
+
 		var downloadBtn = root.querySelector("#downloadoffline");
 		if (downloadBtn && downloadBtn.parentNode) {
 			downloadBtn.parentNode.removeChild(downloadBtn);

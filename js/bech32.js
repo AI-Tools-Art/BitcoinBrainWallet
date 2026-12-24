@@ -1,10 +1,12 @@
 /**
- * BIP173 Bech32 编码/解码模块（用于 P2WPKH / P2WSH 原生隔离见证地址）
- * 参考规范：https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki
+ * BIP173 / BIP350 Bech32 & Bech32m 编码/解码模块
+ * 支持 P2WPKH / P2WSH (v0 Bech32) 及 Taproot P2TR (v1 Bech32m) 隔离见证地址
  */
 (function (global) {
 	var CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 	var GENERATOR = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+	var BECH32_CONST = 1;
+	var BECH32M_CONST = 0x2bc830a3;
 
 	function polymod(values) {
 		var chk = 1;
@@ -32,13 +34,17 @@
 		return ret;
 	}
 
-	function verifyChecksum(hrp, data) {
-		return polymod(hrpExpand(hrp).concat(data)) === 1;
+	function verifyChecksumSpec(hrp, data) {
+		var check = polymod(hrpExpand(hrp).concat(data));
+		if (check === BECH32_CONST) return "bech32";
+		if (check === BECH32M_CONST) return "bech32m";
+		return null;
 	}
 
-	function createChecksum(hrp, data) {
+	function createChecksum(hrp, data, spec) {
+		var targetConst = (spec === "bech32m") ? BECH32M_CONST : BECH32_CONST;
 		var values = hrpExpand(hrp).concat(data).concat([0, 0, 0, 0, 0, 0]);
-		var mod = polymod(values) ^ 1;
+		var mod = polymod(values) ^ targetConst;
 		var ret = [];
 		for (var p = 0; p < 6; ++p) {
 			ret.push((mod >>> (5 * (5 - p))) & 31);
@@ -46,8 +52,8 @@
 		return ret;
 	}
 
-	function encode(hrp, data) {
-		var combined = data.concat(createChecksum(hrp, data));
+	function encode(hrp, data, spec) {
+		var combined = data.concat(createChecksum(hrp, data, spec || "bech32"));
 		var ret = hrp + "1";
 		for (var p = 0; p < combined.length; ++p) {
 			ret += CHARSET.charAt(combined[p]);
@@ -55,7 +61,8 @@
 		return ret;
 	}
 
-	function decode(bechString) {
+	function decodeRaw(bechString) {
+		if (typeof bechString !== "string") return null;
 		var hasLower = false;
 		var hasUpper = false;
 		for (var p = 0; p < bechString.length; ++p) {
@@ -77,10 +84,21 @@
 			if (d === -1) return null;
 			data.push(d);
 		}
-		if (!verifyChecksum(hrp, data)) return null;
+		var spec = verifyChecksumSpec(hrp, data);
+		if (!spec) return null;
 		return {
 			hrp: hrp,
-			data: data.slice(0, data.length - 6)
+			data: data.slice(0, data.length - 6),
+			spec: spec
+		};
+	}
+
+	function decode(bechString) {
+		var decoded = decodeRaw(bechString);
+		if (!decoded || decoded.spec !== "bech32") return null;
+		return {
+			hrp: decoded.hrp,
+			data: decoded.data
 		};
 	}
 
@@ -114,25 +132,64 @@
 	/**
 	 * 编码 SegWit v0 地址（P2WPKH: 20字节程序；P2WSH: 32字节程序）
 	 * @param {string} hrp - 主网 "bc"，测试网 "tb"
-	 * @param {number} witnessVersion - 隔离见证版本（当前仅支持 0）
+	 * @param {number} witnessVersion - 隔离见证版本（0 使用 Bech32，1..16 使用 Bech32m）
 	 * @param {number[]} witnessProgram - 字节数组
 	 * @returns {string}
 	 */
 	function encodeSegWitAddress(hrp, witnessVersion, witnessProgram) {
-		if (witnessVersion !== 0) {
-			throw new Error("Only witness version 0 (Bech32) is supported");
+		if (witnessVersion < 0 || witnessVersion > 16) {
+			throw new Error("Invalid witness version");
 		}
-		if (!witnessProgram || (witnessProgram.length !== 20 && witnessProgram.length !== 32)) {
+		if (!witnessProgram || witnessProgram.length < 2 || witnessProgram.length > 40) {
+			throw new Error("Invalid witness program length");
+		}
+		if (witnessVersion === 0 && witnessProgram.length !== 20 && witnessProgram.length !== 32) {
 			throw new Error("Invalid witness program length for v0: expected 20 or 32 bytes");
 		}
 		var words = convertBits(witnessProgram, 8, 5, true);
-		return encode(hrp, [witnessVersion].concat(words));
+		var spec = (witnessVersion === 0) ? "bech32" : "bech32m";
+		return encode(hrp, [witnessVersion].concat(words), spec);
+	}
+
+	/**
+	 * 解码 SegWit 地址（支持 BIP173 v0 Bech32 及 BIP350 v1..16 Bech32m，如 bc1q / bc1p）
+	 * @param {string} expectedHrp - 主网 "bc"，测试网 "tb"
+	 * @param {string} address
+	 * @returns {{ hrp: string, version: number, program: number[] } | null}
+	 */
+	function decodeSegWitAddress(expectedHrp, address) {
+		var decoded = decodeRaw(address);
+		if (!decoded || decoded.hrp !== expectedHrp || decoded.data.length < 1) {
+			return null;
+		}
+		var version = decoded.data[0];
+		if (version < 0 || version > 16) return null;
+		if (version === 0 && decoded.spec !== "bech32") return null;
+		if (version > 0 && decoded.spec !== "bech32m") return null;
+
+		var program;
+		try {
+			program = convertBits(decoded.data.slice(1), 5, 8, false);
+		} catch (e) {
+			return null;
+		}
+		if (program.length < 2 || program.length > 40) return null;
+		if (version === 0 && program.length !== 20 && program.length !== 32) return null;
+		if (version === 1 && program.length !== 32) return null;
+
+		return {
+			hrp: decoded.hrp,
+			version: version,
+			program: program
+		};
 	}
 
 	global.Bech32 = {
 		encode: encode,
 		decode: decode,
+		decodeRaw: decodeRaw,
 		convertBits: convertBits,
-		encodeSegWitAddress: encodeSegWitAddress
+		encodeSegWitAddress: encodeSegWitAddress,
+		decodeSegWitAddress: decodeSegWitAddress
 	};
 })(window);

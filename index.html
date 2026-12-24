@@ -52,13 +52,23 @@
 
 		<section id="brainwallet-container" class="app-card">
 			<div class="panel-header">
-				<div class="panel-title-group">
-					<svg class="panel-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-						<rect x="3.5" y="9" width="13" height="8.5" rx="2"/>
-						<path d="M6.5 9V6.2a3.5 3.5 0 0 1 7 0V9"/>
-						<circle cx="10" cy="13.2" r="1.1" fill="currentColor" stroke="none"/>
-					</svg>
-					<h2 class="panel-title" data-i18n="panelTitle">脑钱包</h2>
+				<div class="panel-tabs" role="tablist" aria-label="Workspace">
+					<button type="button" id="tabbrainwallet" class="panel-tab active" role="tab" aria-selected="true" aria-controls="brainarea">
+						<svg class="panel-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<rect x="3.5" y="9" width="13" height="8.5" rx="2"/>
+							<path d="M6.5 9V6.2a3.5 3.5 0 0 1 7 0V9"/>
+							<circle cx="10" cy="13.2" r="1.1" fill="currentColor" stroke="none"/>
+						</svg>
+						<span data-i18n="panelTitle">脑钱包</span>
+					</button>
+					<button type="button" id="tabtxsigner" class="panel-tab" role="tab" aria-selected="false" aria-controls="txarea">
+						<svg class="panel-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M3.5 16.5l3.2-.8L15.4 7a1.7 1.7 0 0 0-2.4-2.4L4.3 13.3l-.8 3.2z"/>
+							<path d="M11.6 6l2.4 2.4"/>
+							<path d="M12.5 15.5h4.2M14.7 13.4l2 2.1-2 2.1"/>
+						</svg>
+						<span data-i18n="txTabTitle">离线签名 &amp; 广播</span>
+					</button>
 				</div>
 				<button type="button" class="btn btn-download" id="downloadoffline">
 					<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -188,6 +198,13 @@
 				<div id="brainkeyarea" class="keyarea">
 					<div class="results-header">
 						<span class="results-title" data-i18n="resultsTitle">生成结果</span>
+						<button type="button" class="btn btn-use-sign" id="brainuseforsign">
+							<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M2.8 13.2l2.5-.6 7-7a1.4 1.4 0 0 0-2-2l-7 7-.5 2.6z"/>
+								<path d="M9.4 4.6l2 2"/>
+							</svg>
+							<span data-i18n="useForSign">用此私钥离线签名 →</span>
+						</button>
 					</div>
 
 					<div class="key-block public">
@@ -252,6 +269,207 @@
 					</div>
 				</div>
 			</div>
+
+			<div id="txarea" class="walletarea txarea tab-hidden" role="tabpanel" aria-labelledby="tabtxsigner">
+				<div class="tx-workflow-strip" aria-label="Air-gapped workflow">
+					<span class="tx-step-item" data-i18n="txStep1">1. 离线填参签名</span>
+					<span class="tx-step-arrow" aria-hidden="true">→</span>
+					<span class="tx-step-item" data-i18n="txStep2">2. 扫码 / 复制 Raw Hex</span>
+					<span class="tx-step-arrow" aria-hidden="true">→</span>
+					<span class="tx-step-item" data-i18n="txStep3">3. 联网设备粘贴广播</span>
+				</div>
+
+				<!-- 区域一：离线交易签名 -->
+				<div class="tx-section tx-sign-section">
+					<div class="tx-section-header">
+						<h3 class="tx-section-title" data-i18n="txSignSectionTitle">离线交易签名</h3>
+						<span class="tx-section-badge badge-offline" data-i18n="txSignSectionBadge">100% 本地离线 · 零联网</span>
+					</div>
+
+					<div class="form-field">
+						<div class="field-header">
+							<label class="label" for="txwif" data-i18n="txWifLabel">签名私钥 (WIF)</label>
+							<div class="tx-field-actions">
+								<button type="button" class="btn btn-mini-accent" id="txloadbrainwif">
+									<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<circle cx="5.2" cy="8" r="2.8"/>
+										<path d="M8 8h5.5M11.5 8v2M13.5 8v1.6"/>
+									</svg>
+									<span data-i18n="txLoadBrainWif">载入脑钱包私钥</span>
+								</button>
+								<label class="checkbox-group toggle-chip" for="txwifshow">
+									<input type="checkbox" id="txwifshow">
+									<span data-i18n="txShowWif">显示私钥？</span>
+								</label>
+							</div>
+						</div>
+						<input type="password" id="txwif" class="text-input tx-mono-input" value="" autocomplete="off" spellcheck="false" placeholder="输入或粘贴 WIF 私钥（K.../L.../5...），或点击右侧载入脑钱包私钥" data-i18n-placeholder="txWifPlaceholder">
+						<div id="txderivedinfo" class="tx-derived-info" style="display: none;"></div>
+					</div>
+
+					<div class="tx-block">
+						<div class="tx-block-header">
+							<span class="label" data-i18n="txInputsTitle">输入 UTXO（资金来源）</span>
+							<div class="tx-block-tools">
+								<div class="tx-unit-switch" role="group" aria-label="Amount unit">
+									<span class="tx-unit-label" data-i18n="txUnitLabel">金额单位</span>
+									<button type="button" id="txunitbtc" class="tx-unit-btn active" aria-pressed="true">BTC</button>
+									<button type="button" id="txunitsat" class="tx-unit-btn" aria-pressed="false">sat</button>
+								</div>
+								<button type="button" class="btn btn-secondary btn-sm" id="txaddinput" data-i18n="txAddInput">+ 添加输入</button>
+							</div>
+						</div>
+						<div id="txinputslist" class="tx-items-list"></div>
+					</div>
+
+					<div class="tx-block">
+						<div class="tx-block-header">
+							<span class="label" data-i18n="txOutputsTitle">输出（收款地址与找零）</span>
+							<div class="tx-block-tools">
+								<button type="button" class="btn btn-mini-accent" id="txaddchange" data-i18n="txAddChange">+ 添加找零地址</button>
+								<button type="button" class="btn btn-secondary btn-sm" id="txaddoutput" data-i18n="txAddOutput">+ 添加输出</button>
+							</div>
+						</div>
+						<div id="txoutputslist" class="tx-items-list"></div>
+					</div>
+
+					<div class="tx-options-row">
+						<div class="tx-feerate-box">
+							<label class="tx-sublabel" for="txtargetfeerate" data-i18n="txTargetFeeRate">自动找零费率 (sat/vB)</label>
+							<input type="number" id="txtargetfeerate" class="text-input tx-mono-input tx-feerate-input" min="1" step="1" value="10">
+						</div>
+						<label class="checkbox-group toggle-chip" for="txrbf">
+							<input type="checkbox" id="txrbf" checked>
+							<span data-i18n="txEnableRbf">启用 RBF（允许加费加速）</span>
+						</label>
+					</div>
+
+					<div id="txsummarybar" class="tx-summary-bar" aria-live="polite">
+						<div class="tx-sum-cell">
+							<span class="tx-sum-label" data-i18n="txSummaryIn">输入总额</span>
+							<span class="tx-sum-val" id="txsuminput">0 BTC</span>
+						</div>
+						<div class="tx-sum-cell">
+							<span class="tx-sum-label" data-i18n="txSummaryOut">输出总额</span>
+							<span class="tx-sum-val" id="txsumoutput">0 BTC</span>
+						</div>
+						<div class="tx-sum-cell">
+							<span class="tx-sum-label" data-i18n="txSummaryFee">矿工费</span>
+							<span class="tx-sum-val" id="txsumfee">0 sat</span>
+						</div>
+						<div class="tx-sum-cell">
+							<span class="tx-sum-label" data-i18n="txSummarySize">预估体积 / 费率</span>
+							<span class="tx-sum-val" id="txsumsize">~141 vB · 0 sat/vB</span>
+						</div>
+					</div>
+
+					<div id="txsafetywarn" class="tx-safety-warn" style="display: none;"></div>
+					<div id="txerror" class="tx-error-box" style="display: none;" role="alert"></div>
+
+					<div class="action-bar tx-action-bar">
+						<div class="action-buttons">
+							<button type="button" class="btn btn-primary" id="txsignbtn">
+								<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M2.8 13.2l2.5-.6 7-7a1.4 1.4 0 0 0-2-2l-7 7-.5 2.6z"/>
+									<path d="M9.4 4.6l2 2"/>
+								</svg>
+								<span data-i18n="txSignBtn">离线签名生成广播数据</span>
+							</button>
+							<button type="button" class="btn btn-secondary" id="txclearbtn" data-i18n="txClearBtn">清空</button>
+						</div>
+					</div>
+
+					<!-- 签名输出区（二维码 + Raw TX Hex + TXID） -->
+					<div id="txresultarea" class="tx-result-area">
+						<div class="tx-result-header">
+							<span class="results-title" data-i18n="txSignedTitle">签名成功 · 可广播交易数据</span>
+							<span id="txsignedmeta" class="tx-signed-meta"></span>
+						</div>
+
+						<div class="tx-result-txid-block">
+							<div class="key-header">
+								<span class="label" data-i18n="txSignedTxidLabel">交易哈希 (TXID)</span>
+								<button type="button" class="btn btn-copy" id="txcopytxid">
+									<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/>
+										<path d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6"/>
+									</svg>
+									<span class="btn-copy-label" data-i18n="copyBtn">复制</span>
+								</button>
+							</div>
+							<div class="tx-code-well" id="txsignedtxid"></div>
+						</div>
+
+						<div class="tx-result-grid">
+							<div class="tx-qr-panel">
+								<div class="tx-sublabel" data-i18n="txSignedQrTitle">扫码导出（供联网设备扫描复制）</div>
+								<div id="txsignedqr" class="tx-qr-box"></div>
+								<div id="txsignedqrmeta" class="tx-qr-meta"></div>
+							</div>
+							<div class="tx-hex-panel">
+								<div class="key-header">
+									<span class="label" data-i18n="txSignedHexLabel">原始交易数据 (Raw TX Hex)</span>
+									<div class="tx-hex-actions">
+										<button type="button" class="btn btn-copy" id="txcopyhex">
+											<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+												<rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/>
+												<path d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6"/>
+											</svg>
+											<span class="btn-copy-label" data-i18n="copyBtn">复制</span>
+										</button>
+										<button type="button" class="btn btn-mini-accent" id="txfillbroadcast" data-i18n="txFillBroadcastBtn">填入下方广播区 ↓</button>
+									</div>
+								</div>
+								<div class="tx-code-well tx-hex-well" id="txsignedhex"></div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- 区域二：链上广播（仅联网设备） -->
+				<div class="tx-section tx-broadcast-section">
+					<div class="tx-section-header">
+						<h3 class="tx-section-title" data-i18n="txBroadcastSectionTitle">链上广播</h3>
+						<span class="tx-section-badge badge-broadcast" data-i18n="txBroadcastSectionBadge">仅联网设备 · 仅发送公开已签名数据</span>
+					</div>
+
+					<div id="txbroadcastenv" class="tx-broadcast-env"></div>
+
+					<div class="form-field">
+						<div class="field-header">
+							<label class="label" for="txbroadcasthex" data-i18n="txBroadcastHexLabel">待广播的原始交易 (Raw TX Hex)</label>
+						</div>
+						<textarea id="txbroadcasthex" class="text-input tx-mono-input tx-textarea" rows="4" autocomplete="off" spellcheck="false" placeholder="粘贴离线签名生成的 Raw TX Hex（扫码复制后粘贴于此）" data-i18n-placeholder="txBroadcastHexPlaceholder"></textarea>
+						<div id="txbroadcastpreview" class="tx-broadcast-preview" style="display: none;"></div>
+					</div>
+
+					<div class="tx-broadcast-controls">
+						<div class="tx-node-box">
+							<label class="tx-sublabel" for="txbroadcastnode" data-i18n="txBroadcastNodeLabel">广播节点</label>
+							<select id="txbroadcastnode" class="text-input tx-select">
+								<option value="mempool">mempool.space (API)</option>
+								<option value="blockstream">blockstream.info (API)</option>
+							</select>
+						</div>
+						<button type="button" class="btn btn-primary" id="txbroadcastbtn">
+							<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M14 2L7.2 8.8"/>
+								<path d="M14 2l-4.2 12-2.6-5.2L2 6.2 14 2z"/>
+							</svg>
+							<span id="txbroadcastbtnlabel" data-i18n="txBroadcastBtn">广播交易到比特币网络</span>
+						</button>
+					</div>
+
+					<div id="txbroadcastresult" class="tx-broadcast-result" style="display: none;" aria-live="polite"></div>
+
+					<div class="tx-manual-links">
+						<span data-i18n="txBroadcastManualHint">或前往公共节点手动粘贴广播：</span>
+						<a id="txlinkmempool" href="https://mempool.space/tx/push" target="_blank" rel="noopener noreferrer">mempool.space/tx/push ↗</a>
+						<span aria-hidden="true">·</span>
+						<a id="txlinkblockstream" href="https://blockstream.info/tx/push" target="_blank" rel="noopener noreferrer">blockstream.info/tx/push ↗</a>
+					</div>
+				</div>
+			</div>
 		</section>
 
 		<footer class="footer">
@@ -293,6 +511,8 @@
 	<script src="js/bech32.js"></script>
 	<script src="js/qrcode-helper.js"></script>
 	<script src="js/brainwallet.js"></script>
+	<script src="js/tx-signer.js"></script>
+	<script src="js/tx-ui.js"></script>
 	<script src="js/offline-export.js" data-offline-exclude="true"></script>
 </body>
 </html>

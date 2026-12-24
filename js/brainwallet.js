@@ -37,6 +37,7 @@
 
 	var isTestnetActive = false;
 	var lastDerivedCompressed = null;
+	var lastDerivedWallet = null;
 	var copyTimers = [];
 
 	function copyTextToClipboard(text) {
@@ -124,6 +125,16 @@
 
 	var BrainWallet = {
 		minPassphraseLength: 15,
+
+		getLastWallet: function () {
+			if (!lastDerivedWallet) return null;
+			return {
+				address: lastDerivedWallet.address,
+				segwitAddress: lastDerivedWallet.segwitAddress,
+				privateKeyWif: lastDerivedWallet.privateKeyWif,
+				compressed: lastDerivedCompressed
+			};
+		},
 
 		// 根据口令计算比特币地址（P2PKH + P2WPKH）与 WIF 私钥（纯计算方法，便于测试复用）
 		deriveWallet: function (passphrase, compressed) {
@@ -224,6 +235,7 @@
 					var compressed = compressedCheckbox.checked;
 					var wallet = BrainWallet.deriveWallet(key, compressed);
 					lastDerivedCompressed = compressed;
+					lastDerivedWallet = wallet;
 					document.getElementById("brainbtcaddress").textContent = wallet.address;
 					document.getElementById("brainbtcsegwitaddress").textContent = wallet.segwitAddress;
 					document.getElementById("brainbtcprivwif").textContent = wallet.privateKeyWif;
@@ -255,6 +267,7 @@
 			var keyArea = document.getElementById("brainkeyarea");
 			keyArea.classList.remove("visible");
 			lastDerivedCompressed = null;
+			lastDerivedWallet = null;
 			document.getElementById("brainbtcaddress").textContent = "";
 			document.getElementById("brainbtcsegwitaddress").textContent = "";
 			document.getElementById("brainbtcprivwif").textContent = "";
