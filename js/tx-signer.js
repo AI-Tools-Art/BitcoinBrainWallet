@@ -268,12 +268,18 @@
 				}
 				throw createError("ADDRESS_INVALID", clean);
 			}
+			// 仅允许当前比特币已激活的标准隔离见证版本：v0 (P2WPKH/P2WSH) 与 v1 (Taproot P2TR)
+			// 拒绝未定义的 v2..v16 未来版本，防止误转导致资金损失
+			if (decoded.version !== 0 && decoded.version !== 1) {
+				throw createError("ADDRESS_INVALID", clean);
+			}
 			var verOp = (decoded.version === 0) ? 0x00 : (0x50 + decoded.version);
 			var script = [verOp, decoded.program.length].concat(decoded.program);
 			var type = "SEGWIT";
 			if (decoded.version === 0 && decoded.program.length === 20) type = "P2WPKH";
 			else if (decoded.version === 0 && decoded.program.length === 32) type = "P2WSH";
 			else if (decoded.version === 1 && decoded.program.length === 32) type = "P2TR";
+			else throw createError("ADDRESS_INVALID", clean);
 			return {
 				type: type,
 				scriptPubKey: script,
@@ -710,8 +716,60 @@
 		};
 	}
 
-	// 离线解析任意原始交易 Hex（用于广播前二次核对 TXID / 输入输出数量 / 金额 / 体积）
-	function inspectRawTx(rawHex) {
+	// 将 scriptPubKey 反解为当前目标网络的地址与类型（用于广播前二次核对收款去向）
+	function scriptPubKeyToAddress(script, isTestnet) {
+		var test = !!isTestnet;
+		if (!script || !script.length) {
+			return { type: "UNKNOWN", address: "" };
+		}
+		// P2WPKH: OP_0 PUSH20 <20B>
+		if (script.length === 22 && script[0] === 0x00 && script[1] === 0x14 && global.Bech32) {
+			return {
+				type: "P2WPKH",
+				address: global.Bech32.encodeSegWitAddress(test ? "tb" : "bc", 0, script.slice(2, 22))
+			};
+		}
+		// P2WSH: OP_0 PUSH32 <32B>
+		if (script.length === 34 && script[0] === 0x00 && script[1] === 0x20 && global.Bech32) {
+			return {
+				type: "P2WSH",
+				address: global.Bech32.encodeSegWitAddress(test ? "tb" : "bc", 0, script.slice(2, 34))
+			};
+		}
+		// P2TR: OP_1 PUSH32 <32B>
+		if (script.length === 34 && script[0] === 0x51 && script[1] === 0x20 && global.Bech32) {
+			return {
+				type: "P2TR",
+				address: global.Bech32.encodeSegWitAddress(test ? "tb" : "bc", 1, script.slice(2, 34))
+			};
+		}
+		// P2PKH: OP_DUP OP_HASH160 PUSH20 <20B> OP_EQUALVERIFY OP_CHECKSIG
+		if (script.length === 25 && script[0] === 0x76 && script[1] === 0xa9 && script[2] === 0x14 && script[23] === 0x88 && script[24] === 0xac) {
+			var p2pkhPayload = [test ? 0x6f : 0x00].concat(script.slice(3, 23));
+			var p2pkhCheck = dsha256(p2pkhPayload).slice(0, 4);
+			return {
+				type: "P2PKH",
+				address: Bitcoin.Base58.encode(p2pkhPayload.concat(p2pkhCheck))
+			};
+		}
+		// P2SH: OP_HASH160 PUSH20 <20B> OP_EQUAL
+		if (script.length === 23 && script[0] === 0xa9 && script[1] === 0x14 && script[22] === 0x87) {
+			var p2shPayload = [test ? 0xc4 : 0x05].concat(script.slice(2, 22));
+			var p2shCheck = dsha256(p2shPayload).slice(0, 4);
+			return {
+				type: "P2SH",
+				address: Bitcoin.Base58.encode(p2shPayload.concat(p2shCheck))
+			};
+		}
+		// OP_RETURN
+		if (script[0] === 0x6a) {
+			return { type: "OP_RETURN", address: "OP_RETURN" };
+		}
+		return { type: "UNKNOWN", address: "" };
+	}
+
+	// 离线解析任意原始交易 Hex（用于广播前二次核对 TXID / 输入输出数量 / 各收款地址与金额 / 体积）
+	function inspectRawTx(rawHex, isTestnet) {
 		var bytes = hexToBytes(rawHex);
 		if (!bytes || bytes.length < 10) {
 			throw createError("RAW_TX_INVALID");
@@ -719,7 +777,7 @@
 		var pos = 0;
 
 		function ensure(n) {
-			if (pos + n > bytes.length) throw createError("RAW_TX_TRUNCATED");
+			if (n < 0 || pos + n > bytes.length) throw createError("RAW_TX_TRUNCATED");
 		}
 		function readUint32LE() {
 			ensure(4);
@@ -730,6 +788,9 @@
 		function readUint64LE() {
 			var lo = readUint32LE();
 			var hi = readUint32LE();
+			if (hi > 0x1fffff) {
+				throw createError("RAW_TX_INVALID");
+			}
 			return hi * 0x100000000 + lo;
 		}
 		function readVarInt() {
@@ -761,6 +822,7 @@
 			ensure(36);
 			pos += 36; // txid + vout
 			var scriptLen = readVarInt();
+			if (scriptLen > 100000) throw createError("RAW_TX_INVALID");
 			ensure(scriptLen + 4);
 			pos += scriptLen + 4; // scriptSig + sequence
 		}
@@ -768,20 +830,33 @@
 		var voutCount = readVarInt();
 		if (voutCount <= 0 || voutCount > 10000) throw createError("RAW_TX_INVALID");
 		var totalOutputSats = 0;
+		var parsedOutputs = [];
 		for (var j = 0; j < voutCount; j++) {
 			var val = readUint64LE();
+			if (val > MAX_SATOSHIS) throw createError("RAW_TX_INVALID");
 			totalOutputSats += val;
+			if (totalOutputSats > MAX_SATOSHIS) throw createError("RAW_TX_INVALID");
 			var pkLen = readVarInt();
+			if (pkLen > 100000) throw createError("RAW_TX_INVALID");
 			ensure(pkLen);
+			var pkScript = bytes.slice(pos, pos + pkLen);
 			pos += pkLen;
+			var decodedOut = scriptPubKeyToAddress(pkScript, isTestnet);
+			parsedOutputs.push({
+				valueSats: val,
+				type: decodedOut.type,
+				address: decodedOut.address
+			});
 		}
 		var nonWitEnd = pos;
 
 		if (isSegWit) {
 			for (var w = 0; w < vinCount; w++) {
 				var itemCount = readVarInt();
+				if (itemCount > 10000) throw createError("RAW_TX_INVALID");
 				for (var wi = 0; wi < itemCount; wi++) {
 					var itemLen = readVarInt();
+					if (itemLen > 100000) throw createError("RAW_TX_INVALID");
 					ensure(itemLen);
 					pos += itemLen;
 				}
@@ -806,6 +881,7 @@
 			inputCount: vinCount,
 			outputCount: voutCount,
 			totalOutputSats: totalOutputSats,
+			outputs: parsedOutputs,
 			locktime: locktime,
 			size: size,
 			vsize: vsize
@@ -858,6 +934,9 @@
 				throw createError("INVALID_SCRIPT_TYPE", String(i + 1));
 			}
 			totalInputSats += sats;
+			if (totalInputSats > MAX_SATOSHIS) {
+				throw createError("AMOUNT_OVERFLOW");
+			}
 			cleanInputs.push({
 				txid: txidClean,
 				vout: voutNum >>> 0,
@@ -878,6 +957,9 @@
 				throw createError("INVALID_OUTPUT_AMOUNT", String(j + 1));
 			}
 			totalOutputSats += oSats;
+			if (totalOutputSats > MAX_SATOSHIS) {
+				throw createError("AMOUNT_OVERFLOW");
+			}
 			cleanOutputs.push({ addr: addr, sats: oSats });
 			decodedOutputs.push({ address: addr, valueSats: oSats, type: decoded.type, dustLimit: decoded.dustLimit });
 		}
@@ -895,7 +977,10 @@
 			out: cleanOutputs
 		};
 		if (params.fromAddress && String(params.fromAddress).trim()) {
-			data.from = String(params.fromAddress).trim();
+			var cleanFrom = String(params.fromAddress).trim();
+			// 校验账单来源地址必须与账单所属网络严格一致且为合法可花类型
+			detectSpendAddressType(cleanFrom, isTestnet);
+			data.from = cleanFrom;
 		}
 
 		var vsize = estimateVsize(
@@ -982,6 +1067,7 @@
 		formatSatsToBtc: formatSatsToBtc,
 		parseWif: parseWif,
 		addressToScriptPubKey: addressToScriptPubKey,
+		scriptPubKeyToAddress: scriptPubKeyToAddress,
 		detectSpendAddressType: detectSpendAddressType,
 		signRfc6979: signRfc6979,
 		estimateVsize: estimateVsize,

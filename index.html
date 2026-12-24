@@ -3,6 +3,7 @@
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="referrer" content="no-referrer">
 	<title>比特币脑钱包 - BitcoinBrainWallet</title>
 	<link rel="stylesheet" href="css/style.css">
 </head>
@@ -124,7 +125,7 @@
 								<span data-i18n="showPassphrase">显示口令？</span>
 							</label>
 						</div>
-						<input tabindex="1" type="password" id="brainpassphrase" class="text-input" value="" autocomplete="off" placeholder="请输入至少 15 个字符的高随机性口令（支持中英文、数字与符号）" data-i18n-placeholder="passphrasePlaceholder">
+						<input tabindex="1" type="password" id="brainpassphrase" class="text-input" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="请输入至少 15 个字符的高随机性口令（支持中英文、数字与符号）" data-i18n-placeholder="passphrasePlaceholder">
 					</div>
 
 					<div class="entropy-row">
@@ -185,7 +186,7 @@
 						<div class="field-header">
 							<label class="label" id="brainlabelconfirm" for="brainpassphraseconfirm" data-i18n="confirmPassphrase">口令确认</label>
 						</div>
-						<input tabindex="2" type="password" id="brainpassphraseconfirm" class="text-input" value="" autocomplete="off" placeholder="请再次输入相同口令以防拼写错误" data-i18n-placeholder="confirmPlaceholder">
+						<input tabindex="2" type="password" id="brainpassphraseconfirm" class="text-input" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="请再次输入相同口令以防拼写错误" data-i18n-placeholder="confirmPlaceholder">
 					</div>
 
 					<div class="action-bar">
@@ -467,7 +468,7 @@
 								</label>
 							</div>
 						</div>
-						<input type="password" id="txwif" class="text-input tx-mono-input" value="" autocomplete="off" spellcheck="false" placeholder="输入或粘贴 WIF 私钥（K.../L.../5...），或点击右侧载入脑钱包私钥" data-i18n-placeholder="txWifPlaceholder">
+						<input type="password" id="txwif" class="text-input tx-mono-input" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入或粘贴 WIF 私钥（K.../L.../5...），或点击右侧载入脑钱包私钥" data-i18n-placeholder="txWifPlaceholder">
 						<div id="txderivedinfo" class="tx-derived-info" style="display: none;"></div>
 					</div>
 

@@ -192,6 +192,8 @@
 				txBroadcastManualHint: "或前往公共节点手动粘贴广播：",
 				txBroadcastPreviewTitle: "离线预解析核对",
 				txBroadcastPreviewMeta: "{kind} · {ins} 笔来源 / {outs} 个新地址 · 转出合计 {btc} BTC · {size} B ({vsize} vB)",
+				txBroadcastTargetNet: "目标网络：{net}",
+				txBroadcastPreviewOutputs: "解析出的输出去向（按当前网络格式核对）：",
 				txBroadcastPreviewInvalid: "无法解析为合法的比特币原始交易 Hex，请检查是否完整复制。",
 				txBroadcastSuccess: "✔ 交易已成功广播至比特币网络！TXID：",
 				txBroadcastViewExplorer: "在区块浏览器查看 ↗",
@@ -224,6 +226,8 @@
 				txErrBillInvalidJson: "账单格式不是合法的 JSON，请检查是否完整复制。",
 				txErrBillUnsupported: "不支持的账单格式或版本，请使用本工具「① 联网准备账单」生成的数据。",
 				txErrBillNetwork: "账单所属网络（主网/测试网）与当前页面模式不匹配。",
+				txErrBillKeyMismatch: "当前载入私钥对应的地址与账单来源地址 ({billAddr}) 不一致，已阻止签名！请切换正确私钥或清除账单。",
+				txErrBroadcastNetworkMismatch: "已阻止跨网广播：该交易是在其他网络或演练链下签名的，与当前网络模式不匹配！",
 				txErrSignFailed: "签名失败：{detail}"
 			}
 		},
@@ -413,6 +417,8 @@
 				txBroadcastManualHint: "Or broadcast manually on a public explorer:",
 				txBroadcastPreviewTitle: "Offline Pre-Broadcast Check",
 				txBroadcastPreviewMeta: "{kind} · {ins} source(s) / {outs} new addr(s) · Total {btc} BTC · {size} B ({vsize} vB)",
+				txBroadcastTargetNet: "Target: {net}",
+				txBroadcastPreviewOutputs: "Decoded destination outputs (formatted for active network):",
 				txBroadcastPreviewInvalid: "Could not parse as a valid Bitcoin raw transaction hex. Check for truncation.",
 				txBroadcastSuccess: "✔ Transaction broadcast successfully! TXID: ",
 				txBroadcastViewExplorer: "View on Explorer ↗",
@@ -445,6 +451,8 @@
 				txErrBillInvalidJson: "Invalid JSON format. Check that the entire bill was copied.",
 				txErrBillUnsupported: "Unsupported bill format or version. Generate it with Step ① Prepare Bill Online.",
 				txErrBillNetwork: "Bill network (mainnet/testnet) does not match current mode.",
+				txErrBillKeyMismatch: "Loaded private key does not match the bill source address ({billAddr}). Signing blocked — load the matching key or clear the bill.",
+				txErrBroadcastNetworkMismatch: "Cross-network broadcast blocked: this transaction was signed on a different network/chain than the active mode!",
 				txErrSignFailed: "Signing failed: {detail}"
 			}
 		},
@@ -634,6 +642,8 @@
 				txBroadcastManualHint: "Ou diffusez manuellement sur un explorateur public :",
 				txBroadcastPreviewTitle: "Vérification hors ligne avant diffusion",
 				txBroadcastPreviewMeta: "{kind} · {ins} reçu(s) / {outs} adresse(s) · Total {btc} BTC · {size} o ({vsize} vB)",
+				txBroadcastTargetNet: "Réseau cible : {net}",
+				txBroadcastPreviewOutputs: "Destinataires décodés (format du réseau actif) :",
 				txBroadcastPreviewInvalid: "Hex de transaction Bitcoin invalide. Vérifiez la copie complète.",
 				txBroadcastSuccess: "✔ Transaction diffusée avec succès ! TXID : ",
 				txBroadcastViewExplorer: "Voir sur l'explorateur ↗",
@@ -666,6 +676,8 @@
 				txErrBillInvalidJson: "Format JSON invalide. Vérifiez la copie complète.",
 				txErrBillUnsupported: "Format ou version de bordereau non pris en charge.",
 				txErrBillNetwork: "Le réseau du bordereau ne correspond pas au mode actuel.",
+				txErrBillKeyMismatch: "La clé privée chargée ne correspond pas à l'adresse source du bordereau ({billAddr}). Signature bloquée.",
+				txErrBroadcastNetworkMismatch: "Diffusion inter-réseau bloquée : cette transaction a été signée sur un autre réseau/chaîne !",
 				txErrSignFailed: "Échec de signature : {detail}"
 			}
 		},
@@ -855,6 +867,8 @@
 				txBroadcastManualHint: "Или отправьте вручную через публичный обозреватель:",
 				txBroadcastPreviewTitle: "Офлайн-проверка перед отправкой",
 				txBroadcastPreviewMeta: "{kind} · {ins} поступл. / {outs} адрес(а) · Вывод {btc} BTC · {size} Б ({vsize} vB)",
+				txBroadcastTargetNet: "Целевая сеть: {net}",
+				txBroadcastPreviewOutputs: "Декодированные адреса получателей (формат активной сети):",
 				txBroadcastPreviewInvalid: "Не удалось разобрать Raw TX Hex. Проверьте целостность строки.",
 				txBroadcastSuccess: "✔ Транзакция успешно отправлена! TXID: ",
 				txBroadcastViewExplorer: "Открыть в обозревателе ↗",
@@ -887,6 +901,8 @@
 				txErrBillInvalidJson: "Неверный формат JSON. Проверьте полноту копирования.",
 				txErrBillUnsupported: "Неподдерживаемый формат или версия счёта.",
 				txErrBillNetwork: "Сеть счёта не совпадает с текущим режимом.",
+				txErrBillKeyMismatch: "Загруженный приватный ключ не совпадает с адресом источника счёта ({billAddr}). Подпись заблокирована.",
+				txErrBroadcastNetworkMismatch: "Трансляция заблокирована: эта транзакция подписана в другой сети/цепочке!",
 				txErrSignFailed: "Ошибка подписи: {detail}"
 			}
 		},
@@ -1076,6 +1092,8 @@
 				txBroadcastManualHint: "O transmite manualmente en un explorador público:",
 				txBroadcastPreviewTitle: "Verificación local previa",
 				txBroadcastPreviewMeta: "{kind} · {ins} ingreso(s) / {outs} dir. nueva(s) · Total {btc} BTC · {size} B ({vsize} vB)",
+				txBroadcastTargetNet: "Red destino: {net}",
+				txBroadcastPreviewOutputs: "Destinos decodificados (formato de la red activa):",
 				txBroadcastPreviewInvalid: "Hex de transacción inválido. Comprueba que se copió completo.",
 				txBroadcastSuccess: "✔ ¡Transacción transmitida con éxito! TXID: ",
 				txBroadcastViewExplorer: "Ver en explorador ↗",
@@ -1108,6 +1126,8 @@
 				txErrBillInvalidJson: "Formato JSON inválido. Comprueba que se copió completa.",
 				txErrBillUnsupported: "Formato o versión de orden no soportados.",
 				txErrBillNetwork: "La red de la orden no coincide con el modo actual.",
+				txErrBillKeyMismatch: "La clave privada cargada no coincide con la dirección de origen de la orden ({billAddr}). Firma bloqueada.",
+				txErrBroadcastNetworkMismatch: "Transmisión bloqueada: esta transacción se firmó en otra red o cadena.",
 				txErrSignFailed: "Error al firmar: {detail}"
 			}
 		},
@@ -1297,6 +1317,8 @@
 				txBroadcastManualHint: "أو البث يدوياً عبر مستكشف عام:",
 				txBroadcastPreviewTitle: "تحقق محلي قبل البث",
 				txBroadcastPreviewMeta: "{kind} · {ins} استلام / {outs} عنوان جديد · الإجمالي {btc} BTC · {size} بايت ({vsize} vB)",
+				txBroadcastTargetNet: "الشبكة المستهدفة: {net}",
+				txBroadcastPreviewOutputs: "عناوين المستلمين المفكوكة (بتنسيق الشبكة النشطة):",
 				txBroadcastPreviewInvalid: "تعذر تحليل نص Raw TX Hex كمعاملة بيتكوين صالحة. تحقق من اكتمال النسخ.",
 				txBroadcastSuccess: "✔ تم بث المعاملة بنجاح! TXID: ",
 				txBroadcastViewExplorer: "عرض في المستكشف ↗",
@@ -1329,6 +1351,8 @@
 				txErrBillInvalidJson: "تنسيق JSON غير صالح. تأكد من النسخ الكامل.",
 				txErrBillUnsupported: "تنسيق أو إصدار الفاتورة غير مدعوم.",
 				txErrBillNetwork: "شبكة الفاتورة لا تطابق الوضع الحالي.",
+				txErrBillKeyMismatch: "المفتاح الخاص المحمّل لا يطابق عنوان مصدر الفاتورة ({billAddr}). تم حظر التوقيع.",
+				txErrBroadcastNetworkMismatch: "تم حظر البث: هذه المعاملة موقّعة على شبكة/سلسلة مختلفة عن الوضع الحالي!",
 				txErrSignFailed: "فشل التوقيع: {detail}"
 			}
 		}
@@ -1343,14 +1367,22 @@
 		return LANGUAGES[key] ? key : DEFAULT_LANG;
 	}
 
+	function safeDecode(str) {
+		try {
+			return decodeURIComponent(str);
+		} catch (e) {
+			return str;
+		}
+	}
+
 	function getQueryLang() {
 		if (!global.location || !global.location.search) return null;
 		var query = global.location.search.substring(1);
 		var re = /([^&=]+)=([^&]*)/g;
 		var m;
 		while ((m = re.exec(query)) !== null) {
-			if (decodeURIComponent(m[1]) === "lang") {
-				return decodeURIComponent(m[2]);
+			if (safeDecode(m[1]) === "lang") {
+				return safeDecode(m[2]);
 			}
 		}
 		return null;

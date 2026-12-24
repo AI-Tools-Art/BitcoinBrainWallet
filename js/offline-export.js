@@ -156,6 +156,67 @@
 			prepFillBrain.setAttribute("style", "display: none;");
 		}
 
+		// 重置节点下拉框与手动广播链接回到主网默认选项（防止在测试网下导出离线包时残留测试网 URL）
+		var prepNodeSel = root.querySelector("#txprepnode");
+		if (prepNodeSel) {
+			prepNodeSel.innerHTML =
+				'<option value="mempool">mempool.space</option>' +
+				'<option value="blockstream">blockstream.info</option>' +
+				'<option value="blockchain">blockchain.com</option>' +
+				'<option value="blockchair">blockchair.com</option>';
+			prepNodeSel.value = "mempool";
+		}
+		var broadNodeSel = root.querySelector("#txbroadcastnode");
+		if (broadNodeSel) {
+			broadNodeSel.innerHTML =
+				'<option value="mempool">mempool.space (API)</option>' +
+				'<option value="blockstream">blockstream.info (API)</option>' +
+				'<option value="blockchain">blockchain.com (API)</option>' +
+				'<option value="blockchair">blockchair.com (API)</option>';
+			broadNodeSel.value = "mempool";
+		}
+		var mainLinks = [
+			{ id: "#txlinkmempool", href: "https://mempool.space/tx/push", text: "mempool.space ↗" },
+			{ id: "#txlinkblockstream", href: "https://blockstream.info/tx/push", text: "blockstream.info ↗" },
+			{ id: "#txlinkblockchain", href: "https://www.blockchain.com/explorer/assets/btc/broadcast-transaction", text: "blockchain.com ↗" },
+			{ id: "#txlinkblockchair", href: "https://blockchair.com/broadcast", text: "blockchair.com ↗" }
+		];
+		for (var ml = 0; ml < mainLinks.length; ml++) {
+			var mlEl = root.querySelector(mainLinks[ml].id);
+			if (mlEl) {
+				mlEl.setAttribute("href", mainLinks[ml].href);
+				mlEl.textContent = mainLinks[ml].text;
+				mlEl.removeAttribute("style");
+				if (mlEl.previousElementSibling && mlEl.previousElementSibling.tagName === "SPAN") {
+					mlEl.previousElementSibling.removeAttribute("style");
+				}
+			}
+		}
+
+		// 重置单位切换与金额汇总栏（防止用户交易金额隐私残留在导出的离线 HTML 中）
+		var unitBtcBtn = root.querySelector("#txunitbtc");
+		var unitSatBtn = root.querySelector("#txunitsat");
+		if (unitBtcBtn) { unitBtcBtn.classList.add("active"); unitBtcBtn.setAttribute("aria-pressed", "true"); }
+		if (unitSatBtn) { unitSatBtn.classList.remove("active"); unitSatBtn.setAttribute("aria-pressed", "false"); }
+		var summaryDefaults = {
+			txprepsumin: "0 BTC",
+			txprepsumout: "0 BTC",
+			txprepsumfee: "0 sat",
+			txprepsumsize: "~110 vB · 0 sat/vB",
+			txsuminput: "0 BTC",
+			txsumoutput: "0 BTC",
+			txsumfee: "0 sat",
+			txsumsize: "~110 vB · 0 sat/vB"
+		};
+		for (var sumId in summaryDefaults) {
+			if (!Object.prototype.hasOwnProperty.call(summaryDefaults, sumId)) continue;
+			var sumEl = root.querySelector("#" + sumId);
+			if (sumEl) {
+				sumEl.textContent = summaryDefaults[sumId];
+				sumEl.className = "tx-sum-val";
+			}
+		}
+
 		var clearHtmlIds = ["brainqrcodepublic", "brainqrcodesegwit", "brainqrcodeprivate"];
 		for (var j = 0; j < clearHtmlIds.length; j++) {
 			var qrEl = root.querySelector("#" + clearHtmlIds[j]);

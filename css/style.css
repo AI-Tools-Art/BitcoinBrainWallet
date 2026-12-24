@@ -2594,6 +2594,52 @@ html[dir="rtl"] .tx-modal-card {
 	color: #4f6354;
 }
 
+.tx-preview-net {
+	color: #0e6d17;
+	font-weight: 800;
+}
+
+body.is-testnet .tx-preview-net {
+	color: #b45309;
+}
+
+.tx-preview-outputs {
+	margin-top: 8px;
+	padding-top: 7px;
+	border-top: 1px dashed #d5e6d8;
+}
+
+.tx-preview-out-label {
+	font-size: 11.5px;
+	font-weight: 700;
+	color: #36503c;
+	margin-bottom: 4px;
+}
+
+.tx-preview-out-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 3px 0;
+	font-size: 12px;
+	flex-wrap: wrap;
+}
+
+.tx-preview-out-row code {
+	font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+	word-break: break-all;
+	direction: ltr;
+	color: #163320;
+}
+
+.tx-preview-out-row span {
+	font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+	font-weight: 700;
+	color: #0e6d17;
+	white-space: nowrap;
+}
+
 .tx-broadcast-controls {
 	display: flex;
 	align-items: flex-end;

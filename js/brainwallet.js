@@ -24,15 +24,31 @@
 		return FALLBACK_MESSAGES[key] || key;
 	}
 
+	function safeDecodeURIComponent(str) {
+		try {
+			return decodeURIComponent(str);
+		} catch (e) {
+			return str;
+		}
+	}
+
 	function getQueryString() {
-		var result = {};
-		var queryString = global.location.search.substring(1);
+		var result = Object.create(null);
+		var queryString = (global.location && global.location.search) ? global.location.search.substring(1) : "";
 		var re = /([^&=]+)=([^&]*)/g;
 		var m;
 		while ((m = re.exec(queryString)) !== null) {
-			result[decodeURIComponent(m[1])] = decodeURIComponent(m[2]);
+			var k = safeDecodeURIComponent(m[1]);
+			if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+			result[k] = safeDecodeURIComponent(m[2]);
 		}
 		return result;
+	}
+
+	function clearKeyPool() {
+		if (typeof Bitcoin !== "undefined" && Bitcoin.KeyPool && typeof Bitcoin.KeyPool.reset === "function") {
+			Bitcoin.KeyPool.reset();
+		}
 	}
 
 	var isTestnetActive = false;
@@ -115,15 +131,28 @@
 		var linksEl = document.getElementById("faucetlinks");
 		var chainCfg = TEST_CHAINS[activeTestChain] || TEST_CHAINS.testnet4;
 		if (linksEl && chainCfg) {
-			var html = "";
-			for (var f = 0; f < chainCfg.faucets.length; f++) {
-				var fc = chainCfg.faucets[f];
-				html += '<a class="faucet-link" href="' + fc.url + '" target="_blank" rel="noopener noreferrer">' + fc.label + "</a>";
+			linksEl.innerHTML = "";
+			if (document.createElement) {
+				for (var f = 0; f < chainCfg.faucets.length; f++) {
+					var fc = chainCfg.faucets[f];
+					var a = document.createElement("a");
+					a.className = "faucet-link";
+					a.setAttribute("href", fc.url);
+					a.setAttribute("target", "_blank");
+					a.setAttribute("rel", "noopener noreferrer");
+					a.textContent = fc.label;
+					linksEl.appendChild(a);
+				}
+				if (chainCfg.explorer) {
+					var expA = document.createElement("a");
+					expA.className = "faucet-link";
+					expA.setAttribute("href", chainCfg.explorer.url);
+					expA.setAttribute("target", "_blank");
+					expA.setAttribute("rel", "noopener noreferrer");
+					expA.textContent = chainCfg.explorer.label;
+					linksEl.appendChild(expA);
+				}
 			}
-			if (chainCfg.explorer) {
-				html += '<a class="faucet-link" href="' + chainCfg.explorer.url + '" target="_blank" rel="noopener noreferrer">' + chainCfg.explorer.label + "</a>";
-			}
-			linksEl.innerHTML = html;
 		}
 	}
 
@@ -306,24 +335,64 @@
 
 		// 根据口令计算比特币地址（P2PKH + P2WPKH）与 WIF 私钥（纯计算方法，便于测试复用）
 		deriveWallet: function (passphrase, compressed) {
-			var bytes = Crypto.SHA256(passphrase, { asBytes: true });
-			var btcKey = new Bitcoin.ECKey(bytes);
-			btcKey.setCompressed(!!compressed);
-
-			// 按 BIP141 / BIP173 规范，仅压缩公钥格式支持 P2WPKH (bc1q / tb1q) 隔离见证地址
-			var segwitAddress = "";
-			if (compressed) {
-				var compressedPub = btcKey.getPubPoint().getEncoded(1);
-				var segwitPubKeyHash = Bitcoin.Util.sha256ripe160(compressedPub);
-				var hrp = (Bitcoin.Address.networkVersion === 0x6F) ? "tb" : "bc";
-				segwitAddress = global.Bech32.encodeSegWitAddress(hrp, 0, segwitPubKeyHash);
+			var useTestnet = (Bitcoin.Address.networkVersion === 0x6F);
+			var expectedPrefix = useTestnet ? 0xEF : 0x80;
+			if (Bitcoin.ECKey.privateKeyPrefix !== expectedPrefix) {
+				throw new Error("Network configuration mismatch between Address.networkVersion and ECKey.privateKeyPrefix");
 			}
 
-			return {
-				address: btcKey.getBitcoinAddress(),
-				segwitAddress: segwitAddress,
-				privateKeyWif: btcKey.getBitcoinWalletImportFormat()
-			};
+			var bytes = Crypto.SHA256(passphrase, { asBytes: true });
+			var btcKey = new Bitcoin.ECKey(bytes);
+			try {
+				if (!btcKey || !btcKey.priv || btcKey.error) {
+					throw new Error("Derived private key is outside valid secp256k1 range");
+				}
+				btcKey.setCompressed(!!compressed);
+
+				// 按 BIP141 / BIP173 规范，仅压缩公钥格式支持 P2WPKH (bc1q / tb1q) 隔离见证地址
+				var segwitAddress = "";
+				if (compressed) {
+					var compressedPub = btcKey.getPubPoint().getEncoded(1);
+					var segwitPubKeyHash = Bitcoin.Util.sha256ripe160(compressedPub);
+					var hrp = useTestnet ? "tb" : "bc";
+					segwitAddress = global.Bech32.encodeSegWitAddress(hrp, 0, segwitPubKeyHash);
+				}
+
+				var address = btcKey.getBitcoinAddress();
+				var privateKeyWif = btcKey.getBitcoinWalletImportFormat();
+
+				// 严格校验派生结果与目标网络一致，杜绝主网/测试网地址与私钥错配
+				if (!useTestnet) {
+					if (!address || address.charAt(0) !== "1") {
+						throw new Error("Mainnet P2PKH address prefix assertion failed");
+					}
+					if (compressed && (!segwitAddress || segwitAddress.indexOf("bc1q") !== 0)) {
+						throw new Error("Mainnet P2WPKH address prefix assertion failed");
+					}
+					if (!privateKeyWif || !/^[KL5]/.test(privateKeyWif)) {
+						throw new Error("Mainnet WIF prefix assertion failed");
+					}
+				} else {
+					if (!address || !/^[mn]/.test(address)) {
+						throw new Error("Testnet P2PKH address prefix assertion failed");
+					}
+					if (compressed && (!segwitAddress || segwitAddress.indexOf("tb1q") !== 0)) {
+						throw new Error("Testnet P2WPKH address prefix assertion failed");
+					}
+					if (!privateKeyWif || !/^[c9]/.test(privateKeyWif)) {
+						throw new Error("Testnet WIF prefix assertion failed");
+					}
+				}
+
+				return {
+					address: address,
+					segwitAddress: segwitAddress,
+					privateKeyWif: privateKeyWif
+				};
+			} finally {
+				// 立即清空 lib/bitcoinjs/eckey.js 自动写入的全局 KeyPool，防止私钥残留在内存中
+				clearKeyPool();
+			}
 		},
 
 		updateSegwitNote: function (compressed) {
@@ -431,6 +500,7 @@
 			keyArea.classList.remove("visible");
 			lastDerivedCompressed = null;
 			lastDerivedWallet = null;
+			clearKeyPool();
 			document.getElementById("brainbtcaddress").textContent = "";
 			document.getElementById("brainbtcsegwitaddress").textContent = "";
 			document.getElementById("brainbtcprivwif").textContent = "";
