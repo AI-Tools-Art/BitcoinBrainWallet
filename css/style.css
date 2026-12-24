@@ -64,6 +64,11 @@ html, body {
 }
 
 .panel-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
 	text-align: left;
 	background-color: #009900;
 	border-top-left-radius: 5px;
@@ -79,6 +84,25 @@ html, body {
 	border-radius: 5px;
 	font-size: 95%;
 	font-weight: bold;
+}
+
+.btn-download {
+	background-color: #fff;
+	border-color: #d5e5d5;
+	color: #007700;
+	font-size: 13px;
+	font-weight: bold;
+	padding: 4px 12px;
+	border-radius: 4px;
+}
+
+.btn-download:hover {
+	background-color: #f0f9f0;
+}
+
+.btn-download:disabled {
+	opacity: 0.75;
+	cursor: wait;
 }
 
 .walletarea {

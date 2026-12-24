@@ -1,0 +1,219 @@
+/**
+ * 离线单文件版 (.html) 打包导出模块
+ * 将页面引用的所有本地 CSS 与 JS（含 lib/ 全部依赖）内联为单个独立 HTML 文件，
+ * 避免 Chrome「另存为单页 (.mhtml)」因沙箱限制导致脚本无法运行的问题。
+ */
+(function (global) {
+	var DOWNLOAD_FILENAME = "BitcoinBrainWallet-offline.html";
+
+	function escapeClosingTag(text, tagName) {
+		var re = new RegExp("</(" + tagName + ")", "gi");
+		return text.replace(re, "<\\/$1");
+	}
+
+	function fetchText(url) {
+		return global.fetch(url, { cache: "no-cache" }).then(function (response) {
+			if (!response.ok) {
+				throw new Error("加载资源失败 (" + response.status + "): " + url);
+			}
+			return response.text();
+		});
+	}
+
+	function sanitizeClone(root) {
+		root.setAttribute("data-standalone", "true");
+
+		var passphraseInput = root.querySelector("#brainpassphrase");
+		if (passphraseInput) {
+			passphraseInput.value = "";
+			passphraseInput.setAttribute("value", "");
+			passphraseInput.setAttribute("type", "password");
+		}
+
+		var confirmInput = root.querySelector("#brainpassphraseconfirm");
+		if (confirmInput) {
+			confirmInput.value = "";
+			confirmInput.setAttribute("value", "");
+			confirmInput.classList.remove("hidden-row");
+		}
+
+		var confirmLabel = root.querySelector("#brainlabelconfirm");
+		if (confirmLabel) {
+			confirmLabel.classList.remove("hidden-row");
+		}
+
+		var showCheckbox = root.querySelector("#brainpassphraseshow");
+		if (showCheckbox) {
+			showCheckbox.checked = false;
+			showCheckbox.removeAttribute("checked");
+		}
+
+		var compressedCheckbox = root.querySelector("#braincompressed");
+		if (compressedCheckbox) {
+			compressedCheckbox.checked = true;
+			compressedCheckbox.setAttribute("checked", "");
+		}
+
+		var keyArea = root.querySelector("#brainkeyarea");
+		if (keyArea) {
+			keyArea.classList.remove("visible");
+		}
+
+		var clearTextIds = [
+			"testnet",
+			"brainwarning",
+			"brainbtcaddress",
+			"brainbtcsegwitaddress",
+			"brainsegwitnote",
+			"brainbtcprivwif",
+			"protocolstatus"
+		];
+		for (var i = 0; i < clearTextIds.length; i++) {
+			var el = root.querySelector("#" + clearTextIds[i]);
+			if (el) {
+				el.textContent = "";
+				if (clearTextIds[i] === "testnet") {
+					el.removeAttribute("style");
+				}
+				if (clearTextIds[i] === "protocolstatus") {
+					el.className = "";
+				}
+				if (clearTextIds[i] === "brainsegwitnote") {
+					el.className = "key-note";
+				}
+			}
+		}
+
+		var clearHtmlIds = ["brainqrcodepublic", "brainqrcodesegwit", "brainqrcodeprivate"];
+		for (var j = 0; j < clearHtmlIds.length; j++) {
+			var qrEl = root.querySelector("#" + clearHtmlIds[j]);
+			if (qrEl) {
+				qrEl.innerHTML = "";
+			}
+		}
+
+		var downloadBtn = root.querySelector("#downloadoffline");
+		if (downloadBtn && downloadBtn.parentNode) {
+			downloadBtn.parentNode.removeChild(downloadBtn);
+		}
+	}
+
+	function buildStandaloneHtml() {
+		var clone = document.documentElement.cloneNode(true);
+		sanitizeClone(clone);
+
+		var styleLinks = Array.prototype.slice.call(
+			clone.querySelectorAll('link[rel="stylesheet"][href]')
+		);
+		var scriptTags = Array.prototype.slice.call(
+			clone.querySelectorAll("script[src]")
+		);
+
+		var tasks = [];
+
+		styleLinks.forEach(function (linkEl) {
+			var href = linkEl.getAttribute("href");
+			tasks.push(
+				fetchText(href).then(function (cssText) {
+					var styleEl = document.createElement("style");
+					styleEl.setAttribute("data-source", href);
+					styleEl.textContent = "\n" + escapeClosingTag(cssText, "style") + "\n";
+					linkEl.parentNode.replaceChild(styleEl, linkEl);
+				})
+			);
+		});
+
+		scriptTags.forEach(function (scriptEl) {
+			var src = scriptEl.getAttribute("src");
+			if (scriptEl.getAttribute("data-offline-exclude") === "true") {
+				scriptEl.parentNode.removeChild(scriptEl);
+				return;
+			}
+			tasks.push(
+				fetchText(src).then(function (jsText) {
+					var inlineScript = document.createElement("script");
+					inlineScript.setAttribute("data-source", src);
+					inlineScript.textContent = "\n" + escapeClosingTag(jsText, "script") + "\n";
+					scriptEl.parentNode.replaceChild(inlineScript, scriptEl);
+				})
+			);
+		});
+
+		return Promise.all(tasks).then(function () {
+			return "<!DOCTYPE html>\n" + clone.outerHTML;
+		});
+	}
+
+	function triggerDownload(htmlContent, filename) {
+		var blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+		var url = global.URL.createObjectURL(blob);
+		var a = document.createElement("a");
+		a.href = url;
+		a.download = filename;
+		a.style.display = "none";
+		document.body.appendChild(a);
+		a.click();
+		setTimeout(function () {
+			if (a.parentNode) {
+				a.parentNode.removeChild(a);
+			}
+			global.URL.revokeObjectURL(url);
+		}, 1000);
+	}
+
+	var OfflineExport = {
+		filename: DOWNLOAD_FILENAME,
+		buildStandaloneHtml: buildStandaloneHtml,
+
+		download: function (button) {
+			if (global.location.protocol === "file:") {
+				global.alert(
+					"当前处于本地 file:// 文件模式，浏览器安全策略会阻止读取同级脚本文件进行打包。\n\n" +
+					"• 如需下载单文件离线版 (.html)，请通过 GitHub Pages（或本地 HTTP 服务）打开本页面后点击此按钮。\n" +
+					"• 当前本地目录中的 index.html 本身已可直接断网离线使用。"
+				);
+				return;
+			}
+
+			var originalText = button ? button.textContent : "";
+			if (button) {
+				button.disabled = true;
+				button.textContent = "正在打包离线版...";
+			}
+
+			buildStandaloneHtml()
+				.then(function (html) {
+					triggerDownload(html, DOWNLOAD_FILENAME);
+				})
+				.catch(function (err) {
+					global.alert("打包离线单文件失败：" + (err && err.message ? err.message : String(err)));
+				})
+				.then(function () {
+					if (button) {
+						button.disabled = false;
+						button.textContent = originalText;
+					}
+				});
+		},
+
+		init: function () {
+			var btn = document.getElementById("downloadoffline");
+			if (!btn) return;
+			if (document.documentElement.getAttribute("data-standalone") === "true") {
+				btn.style.display = "none";
+				return;
+			}
+			btn.addEventListener("click", function () {
+				OfflineExport.download(btn);
+			});
+		}
+	};
+
+	global.OfflineExport = OfflineExport;
+
+	if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", OfflineExport.init);
+	} else {
+		OfflineExport.init();
+	}
+})(window);

@@ -20,8 +20,13 @@
 ## 📖 使用说明
 
 ### 1. 准备离线环境
-1. 在联网电脑上下载本仓库全部文件（或 `git clone`），完整拷贝到 U 盘中。
-2. 将代码复制到**完全断网的电脑设备**上（确认设备无任何网络连接）。
+可任选以下两种方式获取离线文件：
+- **方式 A（单文件离线版，最便捷）**：在联网电脑打开本项目的 GitHub Pages 页面，点击右上角 **下载离线单文件版 (.html)** 按钮，即可直接生成并下载单个自包含的 `BitcoinBrainWallet-offline.html`（已内联全部 `css/`、`lib/` 与 `js/` 代码，无需附带文件夹，也不受 Chrome `.mhtml` 沙箱拦截限制），拷贝到 U 盘中。
+- **方式 B（完整源码包）**：在联网电脑上下载本仓库全部文件（`Code → Download ZIP` 或 `git clone`），完整拷贝到 U 盘中。
+
+随后将文件复制到**完全断网的电脑设备**上（确认设备无任何网络连接）。
+
+> ⚠️ 请勿使用 Chrome「另存为 → 网页，单个文件（`.mhtml`）」保存本页面：Chrome 安全沙箱会强制禁用 `.mhtml` 中的 JavaScript，导致页面无法运行。
 
 ### 2. 在 Chrome 匿名窗口中运行
 1. 打开 **Chrome 浏览器**。
@@ -83,6 +88,7 @@ file:///你的路径/index.html?testnet=1
 ├── js/
 │   ├── bech32.js          # BIP173 Bech32 编解码模块（P2WPKH / bc1q 地址）
 │   ├── brainwallet.js     # 脑钱包核心推导与交互逻辑
+│   ├── offline-export.js  # 一键打包下载离线单文件版 (.html) 模块
 │   └── qrcode-helper.js   # 二维码渲染封装
 ├── lib/                   # 本地第三方密码学与编码依赖库（保留原始开源许可）
 │   ├── bitcoinjs/         # BitcoinJS 地址、Base58、ECDSA、ECKey 等模块
