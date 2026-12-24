@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>比特币脑钱包 - bitaddress.org</title>
+	<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+	<div id="main">
+		<header>
+			<img alt="bitaddress.org" title="bitaddress.org" id="logo" src="assets/logo.png">
+			<div id="tagline">开源 JavaScript 比特币脑钱包工具</div>
+		</header>
+
+		<div id="testnet"></div>
+
+		<section id="brainwallet-container">
+			<div class="panel-header">
+				<span class="panel-title">脑钱包</span>
+			</div>
+
+			<div id="brainarea" class="walletarea">
+				<div id="braincommands" class="commands">
+					<div class="row">
+						<label id="brainlabelenterpassphrase" class="label" for="brainpassphrase">口令</label>
+						<input tabindex="1" type="password" id="brainpassphrase" value="" autocomplete="off">
+						<label class="checkbox-group" id="brainlabelshow" for="brainpassphraseshow">
+							<input type="checkbox" id="brainpassphraseshow">
+							<span>显示口令？</span>
+						</label>
+						<span class="spacer"></span>
+						<button type="button" class="btn" id="brainprint">打印</button>
+					</div>
+
+					<div class="row" id="brainconfirmrow">
+						<label class="label" id="brainlabelconfirm" for="brainpassphraseconfirm">口令确认</label>
+						<input tabindex="2" type="password" id="brainpassphraseconfirm" value="" autocomplete="off">
+						<span class="spacer"></span>
+						<span id="brainalgorithm" class="notes">算法：SHA256(口令)</span>
+					</div>
+
+					<div class="row">
+						<label class="checkbox-group" id="brainlabelcompressed" for="braincompressed">
+							<input tabindex="3" type="checkbox" id="braincompressed">
+							<span>压缩地址？</span>
+						</label>
+						<button tabindex="4" type="button" class="btn btn-primary" id="brainview">生成脑钱包</button>
+					</div>
+
+					<div class="row">
+						<div id="brainwarning"></div>
+					</div>
+				</div>
+
+				<div id="brainkeyarea" class="keyarea">
+					<div class="key-block public">
+						<div id="brainqrcodepublic" class="qrcode-box"></div>
+						<div class="key-info">
+							<span class="label" id="brainlabelbitcoinaddress">比特币地址</span>
+							<span class="output" id="brainbtcaddress"></span>
+						</div>
+					</div>
+
+					<div class="key-block private">
+						<div id="brainqrcodeprivate" class="qrcode-box"></div>
+						<div class="key-info">
+							<span class="label" id="brainlabelprivatekey">私钥(WIF格式)</span>
+							<span class="output" id="brainbtcprivwif"></span>
+						</div>
+					</div>
+				</div>
+			</div>
+		</section>
+
+		<footer class="footer">
+			<div class="status-bar">
+				<span id="protocolstatus"></span>
+			</div>
+			<div class="copyright">
+				<span>Copyright bitaddress.org (MIT License).</span>
+				<span>第三方 JavaScript 库的版权及开源协议信息均保留在 lib/ 目录源代码中。</span>
+				<span>不提供任何担保 (No warranty)。</span>
+			</div>
+		</footer>
+	</div>
+
+	<!-- 第三方加密与编码依赖库 -->
+	<script src="lib/crypto-js/crypto.js"></script>
+	<script src="lib/crypto-js/sha256.js"></script>
+	<script src="lib/crypto-js/ripemd160.js"></script>
+	<script src="lib/securerandom.js"></script>
+	<script src="lib/ellipticcurve.js"></script>
+	<script src="lib/biginteger.js"></script>
+	<script src="lib/qrcode.js"></script>
+	<script src="lib/bitcoinjs/bitcoin.js"></script>
+	<script src="lib/bitcoinjs/base58.js"></script>
+	<script src="lib/bitcoinjs/address.js"></script>
+	<script src="lib/bitcoinjs/ecdsa.js"></script>
+	<script src="lib/bitcoinjs/eckey.js"></script>
+	<script src="lib/bitcoinjs/util.js"></script>
+
+	<!-- 脑钱包业务模块 -->
+	<script src="js/qrcode-helper.js"></script>
+	<script src="js/brainwallet.js"></script>
+</body>
+</html>

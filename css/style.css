@@ -1,0 +1,287 @@
+* {
+	box-sizing: border-box;
+}
+
+html, body {
+	margin: 0;
+	padding: 0;
+	min-height: 100%;
+	font-family: "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+	color: #222;
+	background-color: #fff;
+}
+
+#main {
+	position: relative;
+	text-align: center;
+	margin: 20px auto;
+	padding: 0 12px;
+	max-width: 832px;
+}
+
+#logo {
+	max-width: 578px;
+	width: 100%;
+	height: auto;
+}
+
+#tagline {
+	margin: 4px 0 18px 0;
+	font-style: italic;
+	color: #444;
+	font-size: 95%;
+}
+
+#testnet {
+	display: none;
+	background-color: #ffa500;
+	color: #000;
+	border-radius: 5px;
+	font-weight: bold;
+	padding: 10px;
+	margin: 0 auto 16px auto;
+}
+
+.panel-header {
+	text-align: left;
+	background-color: #009900;
+	border-top-left-radius: 5px;
+	border-top-right-radius: 5px;
+	padding: 6px 16px;
+}
+
+.panel-title {
+	display: inline-block;
+	background-color: #fff;
+	color: #000;
+	padding: 5px 24px;
+	border-radius: 5px;
+	font-size: 95%;
+	font-weight: bold;
+}
+
+.walletarea {
+	border: 2px solid #009900;
+	border-top: 0;
+	text-align: left;
+}
+
+.commands {
+	border-bottom: 2px solid #009900;
+	padding: 14px 16px;
+}
+
+.commands .row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 10px;
+}
+
+.commands .row:last-child {
+	margin-bottom: 0;
+}
+
+.commands .label {
+	width: 90px;
+	display: inline-block;
+	font-weight: bold;
+	flex-shrink: 0;
+}
+
+#brainpassphrase,
+#brainpassphraseconfirm {
+	width: 320px;
+	max-width: 100%;
+	padding: 5px 8px;
+	font-size: 14px;
+	border: 1px solid #999;
+	border-radius: 3px;
+}
+
+.checkbox-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.spacer {
+	flex: 1;
+}
+
+.btn {
+	padding: 5px 14px;
+	font-size: 14px;
+	cursor: pointer;
+	border: 1px solid #888;
+	border-radius: 3px;
+	background-color: #f4f4f4;
+	color: #222;
+}
+
+.btn:hover {
+	background-color: #e8e8e8;
+}
+
+.btn-primary {
+	background-color: #009900;
+	border-color: #007a00;
+	color: #fff;
+	font-weight: bold;
+}
+
+.btn-primary:hover {
+	background-color: #007f00;
+}
+
+.notes {
+	font-size: 85%;
+	color: #555;
+}
+
+#brainwarning {
+	font-size: 88%;
+	color: #8a5300;
+	background-color: #fffbe6;
+	border: 1px solid #ffe58f;
+	border-radius: 4px;
+	padding: 8px 12px;
+	line-height: 1.5;
+	width: 100%;
+}
+
+.keyarea {
+	display: none;
+	padding: 16px;
+	gap: 20px;
+	flex-direction: column;
+}
+
+.keyarea.visible {
+	display: flex;
+}
+
+.key-block {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 10px 12px;
+	border: 1px solid #d9ead3;
+	border-radius: 4px;
+	background-color: #fafdfa;
+}
+
+.key-block.private {
+	flex-direction: row-reverse;
+	text-align: right;
+	border-color: #f4cccc;
+	background-color: #fffafa;
+}
+
+.qrcode-box {
+	flex-shrink: 0;
+	background: #fff;
+	padding: 6px;
+	border: 1px solid #ddd;
+	line-height: 0;
+}
+
+.key-info {
+	flex: 1;
+	min-width: 0;
+}
+
+.key-info .label {
+	display: block;
+	font-weight: bold;
+	margin-bottom: 6px;
+	font-size: 95%;
+}
+
+.key-block.public .key-info .label {
+	color: #007700;
+}
+
+.key-block.private .key-info .label {
+	color: #b30000;
+}
+
+.key-info .output {
+	display: block;
+	font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+	font-size: 1.15em;
+	word-break: break-all;
+	user-select: all;
+}
+
+.hidden-row {
+	visibility: hidden;
+}
+
+.footer {
+	font-size: 85%;
+	color: #555;
+	margin-top: 28px;
+	padding-top: 12px;
+	border-top: 1px solid #ddd;
+	text-align: center;
+	line-height: 1.8;
+}
+
+.status-bar {
+	margin-bottom: 6px;
+}
+
+.status-good {
+	color: #008000;
+	font-weight: bold;
+}
+
+.status-warn {
+	color: #cc6600;
+	font-weight: bold;
+}
+
+.copyright {
+	font-size: 90%;
+	color: #777;
+}
+
+@media (max-width: 640px) {
+	.key-block,
+	.key-block.private {
+		flex-direction: column;
+		text-align: center;
+	}
+}
+
+@media print {
+	#main {
+		max-width: none;
+		width: auto;
+		margin: 0;
+		padding: 0;
+	}
+
+	#logo,
+	#tagline,
+	.panel-header,
+	.commands,
+	.footer {
+		display: none !important;
+	}
+
+	.walletarea {
+		border: 0;
+	}
+
+	.key-block,
+	.key-block.private {
+		border: 1px solid #009900;
+		background-color: #fff;
+		page-break-inside: avoid;
+	}
+}
