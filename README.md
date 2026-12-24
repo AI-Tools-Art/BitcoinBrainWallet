@@ -91,8 +91,6 @@ file:///你的路径/index.html?testnet=1
 │   ├── scrypt.js
 │   ├── secrets.js
 │   └── securerandom.js
-├── assets/
-│   └── logo.png           # 页面 Logo
 ├── LICENSE                # 项目开源协议
 └── README.md              # 项目使用说明书
 ```
