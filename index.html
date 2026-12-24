@@ -60,6 +60,60 @@
 						<button type="button" class="btn" id="brainprint" data-i18n="print">打印</button>
 					</div>
 
+					<div class="row entropy-row">
+						<div id="brainentropy" class="entropy-card level-empty" aria-live="polite">
+							<div class="entropy-header">
+								<div class="entropy-title-group">
+									<span class="entropy-title" data-i18n="entropyTitle">口令实时熵值</span>
+									<span id="entropybadge" class="entropy-badge">待输入</span>
+								</div>
+								<div class="entropy-metrics">
+									<span class="entropy-pow">≈ 2<sup id="entropypowexp">0</sup></span>
+									<span class="entropy-sep">/</span>
+									<span class="entropy-pow-max">2<sup>256</sup></span>
+									<span class="entropy-divider">·</span>
+									<span class="entropy-fraction"><strong id="entropybits">0</strong> / 256 bit</span>
+									<span id="entropypct" class="entropy-pct">0%</span>
+								</div>
+							</div>
+
+							<div class="entropy-bar-wrap">
+								<div id="entropyprogressbar" class="entropy-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="256" aria-valuenow="0">
+									<div id="entropybarfill" class="entropy-bar-fill"></div>
+									<span class="entropy-tick tick-64" aria-hidden="true"></span>
+									<span class="entropy-tick tick-128 major" aria-hidden="true"></span>
+									<span class="entropy-tick tick-192" aria-hidden="true"></span>
+								</div>
+								<div class="entropy-scale">
+									<span class="scale-item">0</span>
+									<span class="scale-item">64</span>
+									<span class="scale-item scale-benchmark" data-i18n="entropyScale128">128 (安全基准)</span>
+									<span class="scale-item">192</span>
+									<span class="scale-item scale-max" data-i18n="entropyScaleMax">256 bit (私钥上限 2²⁵⁶)</span>
+								</div>
+							</div>
+
+							<div class="entropy-details">
+								<div class="entropy-stats">
+									<span id="entropystatlen" class="entropy-chip"></span>
+									<span id="entropystatunique" class="entropy-chip"></span>
+									<span id="entropystatpool" class="entropy-chip"></span>
+									<span id="entropystatpenalty" class="entropy-chip chip-penalty" style="display: none;"></span>
+									<span id="entropystatcapped" class="entropy-chip chip-capped" style="display: none;"></span>
+								</div>
+								<div class="entropy-pools" aria-label="Character sets">
+									<span id="entropypoollower" class="entropy-pool-chip">a-z</span>
+									<span id="entropypoolupper" class="entropy-pool-chip">A-Z</span>
+									<span id="entropypooldigit" class="entropy-pool-chip">0-9</span>
+									<span id="entropypoolsymbol" class="entropy-pool-chip">!@#</span>
+									<span id="entropypoolunicode" class="entropy-pool-chip">UTF-8</span>
+								</div>
+							</div>
+
+							<div id="entropyhint" class="entropy-hint"></div>
+						</div>
+					</div>
+
 					<div class="row" id="brainconfirmrow">
 						<label class="label" id="brainlabelconfirm" for="brainpassphraseconfirm" data-i18n="confirmPassphrase">口令确认</label>
 						<input tabindex="2" type="password" id="brainpassphraseconfirm" value="" autocomplete="off">
@@ -144,6 +198,7 @@
 
 	<!-- 脑钱包业务模块 -->
 	<script src="js/i18n.js"></script>
+	<script src="js/entropy.js"></script>
 	<script src="js/bech32.js"></script>
 	<script src="js/qrcode-helper.js"></script>
 	<script src="js/brainwallet.js"></script>

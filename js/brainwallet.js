@@ -64,6 +64,15 @@
 			segwitNoteEl.className = compressed ? "key-note" : "key-note warn";
 		},
 
+		updateEntropy: function () {
+			if (!global.PassphraseEntropy || typeof global.PassphraseEntropy.render !== "function") {
+				return;
+			}
+			var passphraseInput = document.getElementById("brainpassphrase");
+			var val = passphraseInput ? String(passphraseInput.value || "") : "";
+			global.PassphraseEntropy.render(val);
+		},
+
 		updateDynamicText: function () {
 			var warningEl = document.getElementById("brainwarning");
 			if (warningEl) {
@@ -82,6 +91,7 @@
 				BrainWallet.updateSegwitNote(lastDerivedCompressed);
 			}
 
+			BrainWallet.updateEntropy();
 			BrainWallet.updateProtocolStatus();
 		},
 
@@ -194,6 +204,8 @@
 
 			passphraseInput.addEventListener("focus", function () { this.select(); });
 			confirmInput.addEventListener("focus", function () { this.select(); });
+			passphraseInput.addEventListener("input", BrainWallet.updateEntropy);
+			passphraseInput.addEventListener("change", BrainWallet.updateEntropy);
 			passphraseInput.addEventListener("keypress", handleEnter);
 			confirmInput.addEventListener("keypress", handleEnter);
 

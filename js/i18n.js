@@ -42,7 +42,29 @@
 					"• 如需下载单文件离线版 (.html)，请通过 GitHub Pages（或本地 HTTP 服务）打开本页面后点击此按钮。\n" +
 					"• 当前本地目录中的 index.html 本身已可直接断网离线使用。",
 				exportFailedPrefix: "打包离线单文件失败：",
-				exportFetchFailed: "加载资源失败"
+				exportFetchFailed: "加载资源失败",
+				entropyTitle: "口令实时熵值",
+				entropyLevelEmpty: "待输入",
+				entropyLevelCritical: "极弱 · 极易秒破",
+				entropyLevelWeak: "较弱 · 不安全",
+				entropyLevelFair: "一般 · 仍有风险",
+				entropyLevelGood: "较强 · 建议增强",
+				entropyLevelStrong: "很强 · 安全级",
+				entropyLevelMax: "极强 · 接近/达到私钥上限",
+				entropyScale128: "128 (安全基准)",
+				entropyScaleMax: "256 bit (私钥上限 2²⁵⁶)",
+				entropyStatLen: "长度 {chars} 字符 ({bytes} 字节)",
+				entropyStatUnique: "唯一 {unique}",
+				entropyStatPool: "等效字符集 ≈{pool}",
+				entropyStatPenalty: "弱模式扣减 -{penalty} bit",
+				entropyStatCapped: "原始 ≈{raw} bit → 私钥上限 256",
+				entropyHintEmpty: "基于上方第一个口令实时测算熵值，分母为比特币私钥上限 256 bit (2²⁵⁶)。",
+				entropyHintTooShort: "当前不足最低长度 {min} 个字符（还差 {need} 个），请继续增加长度与随机性。",
+				entropyHintCommon: "检测到常见弱口令/知名脑钱包短语，极易被自动碰撞脚本盗币，请立即更换为完全随机的组合！",
+				entropyHintPatterns: "检测到重复字符或连续序列，已对有效熵进行保守扣减，建议打破规律并混用多种字符。",
+				entropyHintLow: "当前安全余量偏低，建议提升至 128 bit 以上（增加随机长度并混用大小写、数字、符号或多语言字符）。",
+				entropyHintStrong: "已达到 128 bit 以上高强度安全基准（请确保口令非公开诗词、名言或常见句子）。",
+				entropyHintMax: "已达到 SHA-256 私钥理论熵上限 256 bit (2²⁵⁶)（请确保口令完全随机且仅自己掌握）。"
 			}
 		},
 		en: {
@@ -81,7 +103,29 @@
 					"• To download the standalone offline file (.html), open this page via GitHub Pages (or a local HTTP server) and click this button.\n" +
 					"• Your local index.html can already be used directly offline.",
 				exportFailedPrefix: "Failed to package offline file: ",
-				exportFetchFailed: "Failed to load resource"
+				exportFetchFailed: "Failed to load resource",
+				entropyTitle: "Live Passphrase Entropy",
+				entropyLevelEmpty: "Waiting",
+				entropyLevelCritical: "Critical · Instant Crack",
+				entropyLevelWeak: "Weak · Unsafe",
+				entropyLevelFair: "Fair · Still Risky",
+				entropyLevelGood: "Good · Strengthen More",
+				entropyLevelStrong: "Strong · Secure",
+				entropyLevelMax: "Ultra Strong · Near/At Ceiling",
+				entropyScale128: "128 (Benchmark)",
+				entropyScaleMax: "256 bit (Key Max 2²⁵⁶)",
+				entropyStatLen: "Length {chars} chars ({bytes} B)",
+				entropyStatUnique: "Unique {unique}",
+				entropyStatPool: "Pool ≈{pool}",
+				entropyStatPenalty: "Pattern penalty -{penalty} bit",
+				entropyStatCapped: "Raw ≈{raw} bit → 256 key cap",
+				entropyHintEmpty: "Calculated live from the first passphrase above, with the 256-bit (2²⁵⁶) Bitcoin private key ceiling as denominator.",
+				entropyHintTooShort: "Below the {min}-character minimum ({need} more needed). Keep adding random characters.",
+				entropyHintCommon: "Common weak phrase or notorious brain wallet pattern detected! Automated bots sweep these in seconds — use a truly random combination.",
+				entropyHintPatterns: "Repeated characters or sequential patterns detected; effective entropy has been conservatively discounted.",
+				entropyHintLow: "Aim for at least 128 bits by adding random length and mixing uppercase, lowercase, digits, symbols, or Unicode characters.",
+				entropyHintStrong: "Meets the 128-bit+ security benchmark (ensure this is not a public quote, poem, or common sentence).",
+				entropyHintMax: "Reached the 256-bit (2²⁵⁶) SHA-256 private key theoretical ceiling (ensure your passphrase is truly random and unique)."
 			}
 		},
 		fr: {
@@ -120,7 +164,29 @@
 					"• Pour télécharger le fichier autonome hors ligne (.html), ouvrez cette page via GitHub Pages (ou un serveur HTTP local).\n" +
 					"• Votre fichier index.html local fonctionne déjà hors ligne.",
 				exportFailedPrefix: "Échec de la création du fichier hors ligne : ",
-				exportFetchFailed: "Échec du chargement de la ressource"
+				exportFetchFailed: "Échec du chargement de la ressource",
+				entropyTitle: "Entropie en temps réel",
+				entropyLevelEmpty: "En attente",
+				entropyLevelCritical: "Critique · Cassable instantanément",
+				entropyLevelWeak: "Faible · Dangereux",
+				entropyLevelFair: "Moyen · Risqué",
+				entropyLevelGood: "Bon · À renforcer",
+				entropyLevelStrong: "Fort · Sécurisé",
+				entropyLevelMax: "Très fort · Plafond de clé",
+				entropyScale128: "128 (Référence)",
+				entropyScaleMax: "256 bit (Max clé 2²⁵⁶)",
+				entropyStatLen: "Longueur {chars} car. ({bytes} o)",
+				entropyStatUnique: "Uniques {unique}",
+				entropyStatPool: "Jeu ≈{pool}",
+				entropyStatPenalty: "Pénalité motif -{penalty} bit",
+				entropyStatCapped: "Brut ≈{raw} bit → plafond 256",
+				entropyHintEmpty: "Calculée en temps réel sur la première phrase secrète, rapportée au plafond de 256 bits (2²⁵⁶) d'une clé privée Bitcoin.",
+				entropyHintTooShort: "Inférieur au minimum de {min} caractères (il en manque {need}). Continuez à ajouter des caractères aléatoires.",
+				entropyHintCommon: "Phrase faible ou motif de portefeuille cérébral connu détecté ! Remplacez par une combinaison totalement aléatoire.",
+				entropyHintPatterns: "Répétitions ou suites détectées ; l'entropie effective a été réduite par prudence. Variez davantage les caractères.",
+				entropyHintLow: "Visez au moins 128 bits en allongeant la phrase et en mélangeant majuscules, minuscules, chiffres, symboles ou Unicode.",
+				entropyHintStrong: "Seuil de sécurité ≥ 128 bits atteint (assurez-vous qu'il ne s'agit pas d'une citation publique ou phrase courante).",
+				entropyHintMax: "Plafond théorique SHA-256 de 256 bits (2²⁵⁶) atteint (assurez-vous que la phrase soit réellement aléatoire)."
 			}
 		},
 		ru: {
@@ -159,7 +225,29 @@
 					"• Чтобы скачать единый офлайн-файл (.html), откройте страницу через GitHub Pages (или локальный HTTP-сервер).\n" +
 					"• Локальный файл index.html уже можно использовать полностью офлайн.",
 				exportFailedPrefix: "Ошибка сборки офлайн-файла: ",
-				exportFetchFailed: "Не удалось загрузить ресурс"
+				exportFetchFailed: "Не удалось загрузить ресурс",
+				entropyTitle: "Энтропия фразы в реальном времени",
+				entropyLevelEmpty: "Ожидание",
+				entropyLevelCritical: "Критически слабая",
+				entropyLevelWeak: "Слабая · Опасно",
+				entropyLevelFair: "Средняя · Есть риск",
+				entropyLevelGood: "Хорошая · Лучше усилить",
+				entropyLevelStrong: "Сильная · Надёжно",
+				entropyLevelMax: "Максимум · Предел ключа",
+				entropyScale128: "128 (Стандарт)",
+				entropyScaleMax: "256 бит (Предел 2²⁵⁶)",
+				entropyStatLen: "Длина {chars} симв. ({bytes} Б)",
+				entropyStatUnique: "Уник. {unique}",
+				entropyStatPool: "Алфавит ≈{pool}",
+				entropyStatPenalty: "Штраф шаблонов -{penalty} бит",
+				entropyStatCapped: "Исходная ≈{raw} бит → лимит 256",
+				entropyHintEmpty: "Рассчитывается в реальном времени по первому полю фразы; знаменатель — максимум приватного ключа 256 бит (2²⁵⁶).",
+				entropyHintTooShort: "Короче минимума в {min} символов (нужно ещё {need}). Добавьте случайных символов.",
+				entropyHintCommon: "Обнаружена известная слабая фраза! Автоматические боты подбирают такие ключи мгновенно — придумайте случайную комбинацию.",
+				entropyHintPatterns: "Обнаружены повторы или последовательности; эффективная энтропия снижена. Разнообразьте символы.",
+				entropyHintLow: "Рекомендуется набрать не менее 128 бит: увеличьте длину и комбинируйте регистр, цифры, символы или Unicode.",
+				entropyHintStrong: "Достигнут высокий уровень защиты 128+ бит (убедитесь, что это не известная цитата или стихотворение).",
+				entropyHintMax: "Достигнут теоретический предел ключа SHA-256 в 256 бит (2²⁵⁶) (убедитесь в истинной случайности фразы)."
 			}
 		},
 		es: {
@@ -198,7 +286,29 @@
 					"• Para descargar el archivo autónomo sin conexión (.html), abre esta página desde GitHub Pages (o un servidor HTTP local).\n" +
 					"• Tu archivo index.html local ya puede utilizarse directamente sin conexión.",
 				exportFailedPrefix: "Error al empaquetar el archivo sin conexión: ",
-				exportFetchFailed: "Error al cargar el recurso"
+				exportFetchFailed: "Error al cargar el recurso",
+				entropyTitle: "Entropía en tiempo real",
+				entropyLevelEmpty: "Esperando",
+				entropyLevelCritical: "Crítica · Crackeo instantáneo",
+				entropyLevelWeak: "Débil · Insegura",
+				entropyLevelFair: "Media · Aún riesgosa",
+				entropyLevelGood: "Buena · Conviene reforzar",
+				entropyLevelStrong: "Fuerte · Segura",
+				entropyLevelMax: "Muy fuerte · Techo de clave",
+				entropyScale128: "128 (Referencia)",
+				entropyScaleMax: "256 bit (Máx. clave 2²⁵⁶)",
+				entropyStatLen: "Longitud {chars} car. ({bytes} B)",
+				entropyStatUnique: "Únicos {unique}",
+				entropyStatPool: "Conjunto ≈{pool}",
+				entropyStatPenalty: "Penalización -{penalty} bit",
+				entropyStatCapped: "Bruta ≈{raw} bit → tope 256",
+				entropyHintEmpty: "Calculada en vivo sobre la primera frase de paso, usando como denominador el máximo de clave privada 256 bit (2²⁵⁶).",
+				entropyHintTooShort: "Por debajo del mínimo de {min} caracteres (faltan {need}). Sigue añadiendo caracteres aleatorios.",
+				entropyHintCommon: "¡Se detectó una frase común o conocida de billetera mental! Los bots la vacían en segundos; usa una combinación aleatoria.",
+				entropyHintPatterns: "Se detectaron repeticiones o secuencias; la entropía efectiva se descontó por seguridad. Mezcla distintos tipos de caracteres.",
+				entropyHintLow: "Se recomienda superar 128 bits añadiendo longitud y mezclando mayúsculas, minúsculas, números, símbolos o Unicode.",
+				entropyHintStrong: "Supera la referencia segura de 128+ bits (asegúrate de no usar citas públicas, poemas ni frases comunes).",
+				entropyHintMax: "Alcanza el techo teórico SHA-256 de 256 bits (2²⁵⁶) (asegúrate de que la frase sea totalmente aleatoria)."
 			}
 		},
 		ar: {
@@ -237,7 +347,29 @@
 					"• لتنزيل ملف واحد مستقل للعمل دون اتصال (.html)، افتح هذه الصفحة عبر GitHub Pages (أو خادم HTTP محلي) واضغط على هذا الزر.\n" +
 					"• ملف index.html المحلي لديك يعمل بالفعل مباشرةً دون اتصال بالإنترنت.",
 				exportFailedPrefix: "فشل إنشاء الملف المستقل دون اتصال: ",
-				exportFetchFailed: "فشل تحميل المورد"
+				exportFetchFailed: "فشل تحميل المورد",
+				entropyTitle: "الإنتروبيا الفورية لعبارة المرور",
+				entropyLevelEmpty: "بانتظار الإدخال",
+				entropyLevelCritical: "ضعيفة جداً · سهلة الاختراق فوراً",
+				entropyLevelWeak: "ضعيفة · غير آمنة",
+				entropyLevelFair: "متوسطة · لا تزال محفوفة بالمخاطر",
+				entropyLevelGood: "جيدة · يُنصح بتقويتها",
+				entropyLevelStrong: "قوية · مستوى آمن",
+				entropyLevelMax: "فائقة القوة · قرب/عند سقف المفتاح",
+				entropyScale128: "128 (معيار الأمان)",
+				entropyScaleMax: "256 بت (سقف المفتاح 2²⁵⁶)",
+				entropyStatLen: "الطول {chars} حرفاً ({bytes} بايت)",
+				entropyStatUnique: "فريد {unique}",
+				entropyStatPool: "مجموعة الأحرف ≈{pool}",
+				entropyStatPenalty: "خصم الأنماط -{penalty} بت",
+				entropyStatCapped: "الخام ≈{raw} بت ← السقف 256",
+				entropyHintEmpty: "تُحسب فورياً بناءً على عبارة المرور الأولى أعلاه، والمقام هو الحد الأقصى للمفتاح الخاص 256 بت (2²⁵⁶).",
+				entropyHintTooShort: "أقل من الحد الأدنى {min} حرفاً (متبقي {need}). استمر في إضافة أحرف عشوائية.",
+				entropyHintCommon: "تم رصد عبارة شائعة أو نمط معروف للمحافظ الذهنية! تستبدلها البرامج الآلية خلال ثوانٍ، استخدم تركيبة عشوائية تماماً.",
+				entropyHintPatterns: "تم رصد أحرف مكررة أو تسلسلات متتابعة؛ تم خصم جزء من الإنتروبيا احترازياً. نوّع الأحرف واكسر النمط.",
+				entropyHintLow: "يُنصح بتجاوز 128 بت عبر زيادة الطول والمزج بين الأحرف الكبيرة والصغيرة والأرقام والرموز أو أحرف Unicode.",
+				entropyHintStrong: "تم بلوغ معيار الأمان القوي +128 بت (تأكد أن العبارة ليست مقولة عامة أو بيت شعر أو جملة شائعة).",
+				entropyHintMax: "تم بلوغ السقف النظري لمفتاح SHA-256 وهو 256 بت (2²⁵⁶) (تأكد أن العبارة عشوائية تماماً وخاصة بك وحدك)."
 			}
 		}
 	};
@@ -313,12 +445,19 @@
 			return currentLang;
 		},
 
-		t: function (key) {
+		t: function (key, params) {
 			var pack = LANGUAGES[currentLang] || LANGUAGES[DEFAULT_LANG];
-			if (Object.prototype.hasOwnProperty.call(pack.strings, key)) {
-				return pack.strings[key];
+			var str = Object.prototype.hasOwnProperty.call(pack.strings, key)
+				? pack.strings[key]
+				: (LANGUAGES[DEFAULT_LANG].strings[key] || key);
+			if (params && typeof str === "string") {
+				for (var k in params) {
+					if (Object.prototype.hasOwnProperty.call(params, k)) {
+						str = str.split("{" + k + "}").join(String(params[k]));
+					}
+				}
 			}
-			return LANGUAGES[DEFAULT_LANG].strings[key] || key;
+			return str;
 		},
 
 		setLang: function (langCode) {

@@ -124,6 +124,64 @@
 			}
 		}
 
+		var entropyCard = root.querySelector("#brainentropy");
+		if (entropyCard) {
+			entropyCard.className = "entropy-card level-empty";
+			entropyCard.setAttribute("class", "entropy-card level-empty");
+		}
+		var entropyPowExp = root.querySelector("#entropypowexp");
+		if (entropyPowExp) entropyPowExp.textContent = "0";
+		var entropyBits = root.querySelector("#entropybits");
+		if (entropyBits) entropyBits.textContent = "0";
+		var entropyPct = root.querySelector("#entropypct");
+		if (entropyPct) entropyPct.textContent = "0%";
+		var entropyFill = root.querySelector("#entropybarfill");
+		if (entropyFill) {
+			entropyFill.style.width = "0%";
+			entropyFill.removeAttribute("style");
+		}
+		var entropyProgress = root.querySelector("#entropyprogressbar");
+		if (entropyProgress) entropyProgress.setAttribute("aria-valuenow", "0");
+
+		var entropyClearIds = [
+			"entropybadge",
+			"entropystatlen",
+			"entropystatunique",
+			"entropystatpool",
+			"entropystatpenalty",
+			"entropystatcapped",
+			"entropyhint"
+		];
+		for (var e = 0; e < entropyClearIds.length; e++) {
+			var eEl = root.querySelector("#" + entropyClearIds[e]);
+			if (eEl) {
+				eEl.textContent = "";
+				if (entropyClearIds[e] === "entropystatpenalty" || entropyClearIds[e] === "entropystatcapped") {
+					eEl.style.display = "none";
+					eEl.setAttribute("style", "display: none;");
+				}
+				if (entropyClearIds[e] === "entropystatlen") {
+					eEl.classList.remove("warn");
+				}
+				if (entropyClearIds[e] === "entropyhint") {
+					eEl.className = "entropy-hint";
+					eEl.setAttribute("class", "entropy-hint");
+				}
+			}
+		}
+
+		var poolIds = [
+			"entropypoollower",
+			"entropypoolupper",
+			"entropypooldigit",
+			"entropypoolsymbol",
+			"entropypoolunicode"
+		];
+		for (var p = 0; p < poolIds.length; p++) {
+			var pEl = root.querySelector("#" + poolIds[p]);
+			if (pEl) pEl.classList.remove("active");
+		}
+
 		var downloadBtn = root.querySelector("#downloadoffline");
 		if (downloadBtn && downloadBtn.parentNode) {
 			downloadBtn.parentNode.removeChild(downloadBtn);

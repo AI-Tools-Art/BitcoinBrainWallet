@@ -251,6 +251,338 @@ html:not([lang="zh-CN"]) .commands .label {
 	width: 100%;
 }
 
+.entropy-row {
+	margin-top: -2px;
+	margin-bottom: 12px;
+}
+
+.entropy-card {
+	--entropy-accent: #8c998c;
+	--entropy-bar-start: #b8c4b8;
+	--entropy-bar-end: #9aa89a;
+	--entropy-badge-bg: #eef2ee;
+	--entropy-badge-fg: #556055;
+	width: 100%;
+	padding: 10px 12px;
+	background-color: #f9fcf9;
+	border: 1px solid #d5e5d5;
+	border-inline-start: 4px solid var(--entropy-accent);
+	border-radius: 5px;
+	transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.entropy-card.level-critical {
+	--entropy-accent: #cf1322;
+	--entropy-bar-start: #ff4d4f;
+	--entropy-bar-end: #cf1322;
+	--entropy-badge-bg: #fff1f0;
+	--entropy-badge-fg: #a8071a;
+	background-color: #fffafa;
+	border-color: #f3c6c6;
+}
+
+.entropy-card.level-weak {
+	--entropy-accent: #d4380d;
+	--entropy-bar-start: #ff7a45;
+	--entropy-bar-end: #d4380d;
+	--entropy-badge-bg: #fff2e8;
+	--entropy-badge-fg: #ad2102;
+	background-color: #fffbf8;
+	border-color: #f5d3bd;
+}
+
+.entropy-card.level-fair {
+	--entropy-accent: #d48806;
+	--entropy-bar-start: #ffc53d;
+	--entropy-bar-end: #d48806;
+	--entropy-badge-bg: #fffbe6;
+	--entropy-badge-fg: #874d00;
+	background-color: #fffdf5;
+	border-color: #f0dfa8;
+}
+
+.entropy-card.level-good {
+	--entropy-accent: #52a81a;
+	--entropy-bar-start: #95de64;
+	--entropy-bar-end: #52a81a;
+	--entropy-badge-bg: #f6ffed;
+	--entropy-badge-fg: #38761d;
+	border-color: #cde6be;
+}
+
+.entropy-card.level-strong {
+	--entropy-accent: #009900;
+	--entropy-bar-start: #38b838;
+	--entropy-bar-end: #008a00;
+	--entropy-badge-bg: #e9f8e9;
+	--entropy-badge-fg: #006600;
+	border-color: #b7e1b7;
+}
+
+.entropy-card.level-max {
+	--entropy-accent: #007a5e;
+	--entropy-bar-start: #00a86b;
+	--entropy-bar-end: #006d5b;
+	--entropy-badge-bg: #e6f7f2;
+	--entropy-badge-fg: #005844;
+	border-color: #a9dccb;
+}
+
+.entropy-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.entropy-title-group {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.entropy-title {
+	font-size: 13px;
+	font-weight: bold;
+	color: #2f3b2f;
+}
+
+.entropy-badge {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: bold;
+	background-color: var(--entropy-badge-bg);
+	color: var(--entropy-badge-fg);
+	border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.entropy-metrics {
+	display: inline-flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 5px;
+	font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+	font-size: 13px;
+	color: #333;
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+.entropy-pow {
+	font-size: 15px;
+	font-weight: 700;
+	color: var(--entropy-accent);
+}
+
+.entropy-pow sup,
+.entropy-pow-max sup {
+	font-size: 0.72em;
+	line-height: 0;
+}
+
+.entropy-sep,
+.entropy-divider {
+	color: #888;
+}
+
+.entropy-pow-max {
+	font-size: 13px;
+	color: #666;
+}
+
+.entropy-fraction {
+	font-size: 12.5px;
+	color: #444;
+}
+
+.entropy-fraction strong {
+	color: #111;
+}
+
+.entropy-pct {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 4px;
+	background-color: var(--entropy-badge-bg);
+	color: var(--entropy-badge-fg);
+	font-size: 12px;
+	font-weight: bold;
+}
+
+.entropy-bar-wrap {
+	margin-bottom: 8px;
+}
+
+.entropy-bar-track {
+	position: relative;
+	width: 100%;
+	height: 10px;
+	border-radius: 999px;
+	background-color: #e6ece6;
+	overflow: hidden;
+	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.entropy-bar-fill {
+	height: 100%;
+	width: 0%;
+	border-radius: 999px;
+	background: linear-gradient(90deg, var(--entropy-bar-start), var(--entropy-bar-end));
+	transition: width 0.2s ease, background 0.2s ease;
+}
+
+html[dir="rtl"] .entropy-bar-fill {
+	background: linear-gradient(270deg, var(--entropy-bar-start), var(--entropy-bar-end));
+}
+
+.entropy-tick {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 1px;
+	background-color: rgba(255, 255, 255, 0.75);
+	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+	pointer-events: none;
+}
+
+.entropy-tick.major {
+	width: 2px;
+	background-color: rgba(255, 255, 255, 0.92);
+	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.16);
+}
+
+.entropy-tick.tick-64 {
+	inset-inline-start: 25%;
+}
+
+.entropy-tick.tick-128 {
+	inset-inline-start: 50%;
+}
+
+.entropy-tick.tick-192 {
+	inset-inline-start: 75%;
+}
+
+.entropy-scale {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 4px;
+	font-size: 11px;
+	color: #6b766b;
+}
+
+.entropy-scale .scale-benchmark {
+	font-weight: bold;
+	color: #3a6b3a;
+}
+
+.entropy-scale .scale-max {
+	font-weight: bold;
+	color: #445044;
+}
+
+.entropy-details {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.entropy-stats {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.entropy-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 7px;
+	border-radius: 4px;
+	font-size: 11.5px;
+	background-color: #ffffff;
+	border: 1px solid #d9e3d9;
+	color: #445044;
+}
+
+.entropy-chip.warn {
+	background-color: #fff7e6;
+	border-color: #ffd591;
+	color: #ad4e00;
+}
+
+.entropy-chip.chip-penalty {
+	background-color: #fff1f0;
+	border-color: #ffa39e;
+	color: #a8071a;
+	font-weight: bold;
+}
+
+.entropy-chip.chip-capped {
+	background-color: #e6f7f2;
+	border-color: #87d6be;
+	color: #005844;
+	font-weight: bold;
+}
+
+.entropy-pools {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+.entropy-pool-chip {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 3px;
+	font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+	font-size: 11px;
+	color: #9aa39a;
+	background-color: #f0f3f0;
+	border: 1px solid #dde3dd;
+	transition: all 0.15s ease;
+}
+
+.entropy-pool-chip.active {
+	color: #006b00;
+	background-color: #e6f7e6;
+	border-color: #7cc47c;
+	font-weight: bold;
+}
+
+.entropy-hint {
+	font-size: 12px;
+	line-height: 1.45;
+	color: #556255;
+}
+
+.entropy-hint.warn {
+	color: #9a5b00;
+}
+
+.entropy-hint.danger {
+	color: #b30000;
+	font-weight: bold;
+}
+
+.entropy-hint.good {
+	color: #006e00;
+}
+
 .keyarea {
 	display: none;
 	padding: 16px;
