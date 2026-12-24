@@ -9,29 +9,38 @@
 <body>
 	<div id="main">
 		<div class="lang-bar">
-			<div id="langswitcher" class="lang-switcher" role="group" aria-label="Language">
-				<button type="button" class="lang-btn active" data-lang="zh" title="🇨🇳 中文" aria-label="中文" aria-pressed="true">
-					<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#de2910"/><polygon points="4.5,1.8 5.2,3.9 7.4,3.9 5.6,5.2 6.3,7.3 4.5,6 2.7,7.3 3.4,5.2 1.6,3.9 3.8,3.9" fill="#ffde00"/><circle cx="9.2" cy="2.1" r="0.7" fill="#ffde00"/><circle cx="10.6" cy="3.7" r="0.7" fill="#ffde00"/><circle cx="10.6" cy="5.8" r="0.7" fill="#ffde00"/><circle cx="9.2" cy="7.4" r="0.7" fill="#ffde00"/></svg>
-				</button>
-				<button type="button" class="lang-btn" data-lang="en" title="🇺🇸 English" aria-label="English" aria-pressed="false">
-					<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#fff"/><rect y="0" width="24" height="1.23" fill="#b22234"/><rect y="2.46" width="24" height="1.23" fill="#b22234"/><rect y="4.92" width="24" height="1.23" fill="#b22234"/><rect y="7.38" width="24" height="1.23" fill="#b22234"/><rect y="9.84" width="24" height="1.23" fill="#b22234"/><rect y="12.3" width="24" height="1.23" fill="#b22234"/><rect y="14.77" width="24" height="1.23" fill="#b22234"/><rect width="10.2" height="8.6" fill="#3c3b6e"/><g fill="#fff"><circle cx="2" cy="1.8" r="0.55"/><circle cx="4.2" cy="1.8" r="0.55"/><circle cx="6.4" cy="1.8" r="0.55"/><circle cx="8.6" cy="1.8" r="0.55"/><circle cx="3.1" cy="3.5" r="0.55"/><circle cx="5.3" cy="3.5" r="0.55"/><circle cx="7.5" cy="3.5" r="0.55"/><circle cx="2" cy="5.2" r="0.55"/><circle cx="4.2" cy="5.2" r="0.55"/><circle cx="6.4" cy="5.2" r="0.55"/><circle cx="8.6" cy="5.2" r="0.55"/><circle cx="3.1" cy="6.9" r="0.55"/><circle cx="5.3" cy="6.9" r="0.55"/><circle cx="7.5" cy="6.9" r="0.55"/></g></svg>
-				</button>
-				<button type="button" class="lang-btn" data-lang="fr" title="🇫🇷 Français" aria-label="Français" aria-pressed="false">
-					<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#002395"/><rect x="8" width="8" height="16" fill="#fff"/><rect x="16" width="8" height="16" fill="#ed2939"/></svg>
-				</button>
-				<button type="button" class="lang-btn" data-lang="ru" title="🇷🇺 Русский" aria-label="Русский" aria-pressed="false">
-					<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="5.34" fill="#fff"/><rect y="5.33" width="24" height="5.34" fill="#0039a6"/><rect y="10.67" width="24" height="5.33" fill="#d52b1e"/></svg>
-				</button>
-				<button type="button" class="lang-btn" data-lang="es" title="🇪🇸 Español" aria-label="Español" aria-pressed="false">
-					<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#aa151b"/><rect y="4" width="24" height="8" fill="#f1bf00"/><rect x="5.4" y="6" width="3.2" height="4" rx="0.6" fill="#aa151b"/><rect x="6.2" y="6.8" width="1.6" height="2.4" fill="#f1bf00"/></svg>
-				</button>
-				<button type="button" class="lang-btn" data-lang="ar" title="🇦🇪 العربية" aria-label="العربية" aria-pressed="false">
-					<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect x="6" width="18" height="5.34" fill="#00732f"/><rect x="6" y="5.33" width="18" height="5.34" fill="#fff"/><rect x="6" y="10.67" width="18" height="5.33" fill="#000"/><rect width="6" height="16" fill="#ff0000"/></svg>
-				</button>
+			<div class="lang-control">
+				<span class="lang-label">
+					<svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+						<circle cx="8" cy="8" r="6.2"/>
+						<path d="M1.8 8h12.4M8 1.8c1.8 1.8 2.6 3.9 2.6 6.2S9.8 12.4 8 14.2C6.2 12.4 5.4 10.3 5.4 8S6.2 3.6 8 1.8z"/>
+					</svg>
+					<span data-i18n="langLabel">语言</span>
+				</span>
+				<div id="langswitcher" class="lang-switcher" role="group" aria-label="Language">
+					<button type="button" class="lang-btn active" data-lang="zh" title="🇨🇳 中文" aria-label="中文" aria-pressed="true">
+						<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#de2910"/><polygon points="4.5,1.8 5.2,3.9 7.4,3.9 5.6,5.2 6.3,7.3 4.5,6 2.7,7.3 3.4,5.2 1.6,3.9 3.8,3.9" fill="#ffde00"/><circle cx="9.2" cy="2.1" r="0.7" fill="#ffde00"/><circle cx="10.6" cy="3.7" r="0.7" fill="#ffde00"/><circle cx="10.6" cy="5.8" r="0.7" fill="#ffde00"/><circle cx="9.2" cy="7.4" r="0.7" fill="#ffde00"/></svg>
+					</button>
+					<button type="button" class="lang-btn" data-lang="en" title="🇺🇸 English" aria-label="English" aria-pressed="false">
+						<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#fff"/><rect y="0" width="24" height="1.23" fill="#b22234"/><rect y="2.46" width="24" height="1.23" fill="#b22234"/><rect y="4.92" width="24" height="1.23" fill="#b22234"/><rect y="7.38" width="24" height="1.23" fill="#b22234"/><rect y="9.84" width="24" height="1.23" fill="#b22234"/><rect y="12.3" width="24" height="1.23" fill="#b22234"/><rect y="14.77" width="24" height="1.23" fill="#b22234"/><rect width="10.2" height="8.6" fill="#3c3b6e"/><g fill="#fff"><circle cx="2" cy="1.8" r="0.55"/><circle cx="4.2" cy="1.8" r="0.55"/><circle cx="6.4" cy="1.8" r="0.55"/><circle cx="8.6" cy="1.8" r="0.55"/><circle cx="3.1" cy="3.5" r="0.55"/><circle cx="5.3" cy="3.5" r="0.55"/><circle cx="7.5" cy="3.5" r="0.55"/><circle cx="2" cy="5.2" r="0.55"/><circle cx="4.2" cy="5.2" r="0.55"/><circle cx="6.4" cy="5.2" r="0.55"/><circle cx="8.6" cy="5.2" r="0.55"/><circle cx="3.1" cy="6.9" r="0.55"/><circle cx="5.3" cy="6.9" r="0.55"/><circle cx="7.5" cy="6.9" r="0.55"/></g></svg>
+					</button>
+					<button type="button" class="lang-btn" data-lang="fr" title="🇫🇷 Français" aria-label="Français" aria-pressed="false">
+						<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="8" height="16" fill="#002395"/><rect x="8" width="8" height="16" fill="#fff"/><rect x="16" width="8" height="16" fill="#ed2939"/></svg>
+					</button>
+					<button type="button" class="lang-btn" data-lang="ru" title="🇷🇺 Русский" aria-label="Русский" aria-pressed="false">
+						<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="5.34" fill="#fff"/><rect y="5.33" width="24" height="5.34" fill="#0039a6"/><rect y="10.67" width="24" height="5.33" fill="#d52b1e"/></svg>
+					</button>
+					<button type="button" class="lang-btn" data-lang="es" title="🇪🇸 Español" aria-label="Español" aria-pressed="false">
+						<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#aa151b"/><rect y="4" width="24" height="8" fill="#f1bf00"/><rect x="5.4" y="6" width="3.2" height="4" rx="0.6" fill="#aa151b"/><rect x="6.2" y="6.8" width="1.6" height="2.4" fill="#f1bf00"/></svg>
+					</button>
+					<button type="button" class="lang-btn" data-lang="ar" title="🇦🇪 العربية" aria-label="العربية" aria-pressed="false">
+						<svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><rect x="6" width="18" height="5.34" fill="#00732f"/><rect x="6" y="5.33" width="18" height="5.34" fill="#fff"/><rect x="6" y="10.67" width="18" height="5.33" fill="#000"/><rect width="6" height="16" fill="#ff0000"/></svg>
+					</button>
+				</div>
 			</div>
 		</div>
 
-		<header>
+		<header class="site-header">
 			<h1 id="logo">
 				<span class="logo-main">BitcoinBrainWallet</span>
 				<span class="logo-sub">locally in github</span>
@@ -41,26 +50,38 @@
 
 		<div id="testnet"></div>
 
-		<section id="brainwallet-container">
+		<section id="brainwallet-container" class="app-card">
 			<div class="panel-header">
-				<span class="panel-title" data-i18n="panelTitle">脑钱包</span>
-				<button type="button" class="btn btn-download" id="downloadoffline" data-i18n="downloadOffline">下载离线单文件版 (.html)</button>
+				<div class="panel-title-group">
+					<svg class="panel-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<rect x="3.5" y="9" width="13" height="8.5" rx="2"/>
+						<path d="M6.5 9V6.2a3.5 3.5 0 0 1 7 0V9"/>
+						<circle cx="10" cy="13.2" r="1.1" fill="currentColor" stroke="none"/>
+					</svg>
+					<h2 class="panel-title" data-i18n="panelTitle">脑钱包</h2>
+				</div>
+				<button type="button" class="btn btn-download" id="downloadoffline">
+					<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<path d="M8 2.5v7.5M5 7.2 8 10.2l3-3M2.5 12.5h11"/>
+					</svg>
+					<span id="downloadofflinelabel" data-i18n="downloadOffline">下载离线单文件版 (.html)</span>
+				</button>
 			</div>
 
 			<div id="brainarea" class="walletarea">
 				<div id="braincommands" class="commands">
-					<div class="row">
-						<label id="brainlabelenterpassphrase" class="label" for="brainpassphrase" data-i18n="passphrase">口令</label>
-						<input tabindex="1" type="password" id="brainpassphrase" value="" autocomplete="off">
-						<label class="checkbox-group" id="brainlabelshow" for="brainpassphraseshow">
-							<input type="checkbox" id="brainpassphraseshow">
-							<span data-i18n="showPassphrase">显示口令？</span>
-						</label>
-						<span class="spacer"></span>
-						<button type="button" class="btn" id="brainprint" data-i18n="print">打印</button>
+					<div class="form-field">
+						<div class="field-header">
+							<label id="brainlabelenterpassphrase" class="label" for="brainpassphrase" data-i18n="passphrase">口令</label>
+							<label class="checkbox-group toggle-chip" id="brainlabelshow" for="brainpassphraseshow">
+								<input type="checkbox" id="brainpassphraseshow">
+								<span data-i18n="showPassphrase">显示口令？</span>
+							</label>
+						</div>
+						<input tabindex="1" type="password" id="brainpassphrase" class="text-input" value="" autocomplete="off" placeholder="请输入至少 15 个字符的高随机性口令（支持中英文、数字与符号）" data-i18n-placeholder="passphrasePlaceholder">
 					</div>
 
-					<div class="row entropy-row">
+					<div class="entropy-row">
 						<div id="brainentropy" class="entropy-card level-empty" aria-live="polite">
 							<div class="entropy-header">
 								<div class="entropy-title-group">
@@ -114,32 +135,77 @@
 						</div>
 					</div>
 
-					<div class="row" id="brainconfirmrow">
-						<label class="label" id="brainlabelconfirm" for="brainpassphraseconfirm" data-i18n="confirmPassphrase">口令确认</label>
-						<input tabindex="2" type="password" id="brainpassphraseconfirm" value="" autocomplete="off">
-						<span class="spacer"></span>
-						<span id="brainalgorithm" class="notes" data-i18n="algorithm">算法：SHA256(口令)</span>
+					<div class="form-field" id="brainconfirmrow">
+						<div class="field-header">
+							<label class="label" id="brainlabelconfirm" for="brainpassphraseconfirm" data-i18n="confirmPassphrase">口令确认</label>
+						</div>
+						<input tabindex="2" type="password" id="brainpassphraseconfirm" class="text-input" value="" autocomplete="off" placeholder="请再次输入相同口令以防拼写错误" data-i18n-placeholder="confirmPlaceholder">
 					</div>
 
-					<div class="row">
-						<label class="checkbox-group" id="brainlabelcompressed" for="braincompressed">
-							<input tabindex="3" type="checkbox" id="braincompressed" checked>
-							<span data-i18n="compressedAddress">压缩地址？</span>
-						</label>
-						<button tabindex="4" type="button" class="btn btn-primary" id="brainview" data-i18n="generateWallet">生成脑钱包</button>
+					<div class="action-bar">
+						<div class="action-options">
+							<label class="checkbox-group toggle-chip" id="brainlabelcompressed" for="braincompressed">
+								<input tabindex="3" type="checkbox" id="braincompressed" checked>
+								<span data-i18n="compressedAddress">压缩地址？</span>
+							</label>
+							<span id="brainalgorithm" class="notes" data-i18n="algorithm">算法：SHA256(口令)</span>
+						</div>
+
+						<div class="action-buttons">
+							<button tabindex="4" type="button" class="btn btn-primary" id="brainview">
+								<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<circle cx="5.5" cy="8" r="3.2"/>
+									<path d="M8.7 8H14M12 8v2.2M14 8v1.8"/>
+								</svg>
+								<span data-i18n="generateWallet">生成脑钱包</span>
+							</button>
+							<button type="button" class="btn btn-secondary" id="brainprint">
+								<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M4.5 5.5V2.5h7v3M4.5 11.5H3a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 3 5.5h10A1.5 1.5 0 0 1 14.5 7v3a1.5 1.5 0 0 1-1.5 1.5h-1.5"/>
+									<rect x="4.5" y="9.5" width="7" height="4" rx="0.6"/>
+								</svg>
+								<span data-i18n="print">打印</span>
+							</button>
+						</div>
+					</div>
+
+					<div class="hint-row">
 						<span id="braincompressedhint" class="compressed-hint" style="display: none;"></span>
 					</div>
 
-					<div class="row">
-						<div id="brainwarning"></div>
+					<div class="warning-row">
+						<div class="warning-box">
+							<svg class="warning-icon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M9 2.3 16 14.8H2L9 2.3z"/>
+								<path d="M9 7v3.6"/>
+								<circle cx="9" cy="13" r="0.8" fill="currentColor" stroke="none"/>
+							</svg>
+							<div id="brainwarning"></div>
+						</div>
 					</div>
 				</div>
 
 				<div id="brainkeyarea" class="keyarea">
+					<div class="results-header">
+						<span class="results-title" data-i18n="resultsTitle">生成结果</span>
+					</div>
+
 					<div class="key-block public">
 						<div id="brainqrcodepublic" class="qrcode-box"></div>
 						<div class="key-info">
-							<span class="label" id="brainlabelbitcoinaddress" data-i18n="addressLegacy">比特币地址 (P2PKH / Legacy)</span>
+							<div class="key-header">
+								<div class="key-title-group">
+									<span class="label" id="brainlabelbitcoinaddress" data-i18n="addressLegacy">比特币地址 (P2PKH / Legacy)</span>
+									<span class="key-role-tag role-public" data-i18n="badgePublic">公开 · 可收款</span>
+								</div>
+								<button type="button" class="btn btn-copy" data-copy-target="brainbtcaddress">
+									<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/>
+										<path d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6"/>
+									</svg>
+									<span class="btn-copy-label" data-i18n="copyBtn">复制</span>
+								</button>
+							</div>
 							<span class="output" id="brainbtcaddress"></span>
 						</div>
 					</div>
@@ -147,7 +213,19 @@
 					<div id="brainsegwitblock" class="key-block public segwit">
 						<div id="brainqrcodesegwit" class="qrcode-box"></div>
 						<div class="key-info">
-							<span class="label" id="brainlabelsegwitaddress" data-i18n="addressSegwit">隔离见证地址 (P2WPKH / Native SegWit)</span>
+							<div class="key-header">
+								<div class="key-title-group">
+									<span class="label" id="brainlabelsegwitaddress" data-i18n="addressSegwit">隔离见证地址 (P2WPKH / Native SegWit)</span>
+									<span class="key-role-tag role-public" data-i18n="badgePublic">公开 · 可收款</span>
+								</div>
+								<button type="button" class="btn btn-copy" data-copy-target="brainbtcsegwitaddress">
+									<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/>
+										<path d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6"/>
+									</svg>
+									<span class="btn-copy-label" data-i18n="copyBtn">复制</span>
+								</button>
+							</div>
 							<span class="output" id="brainbtcsegwitaddress"></span>
 							<span class="key-note" id="brainsegwitnote"></span>
 						</div>
@@ -156,7 +234,19 @@
 					<div class="key-block private">
 						<div id="brainqrcodeprivate" class="qrcode-box"></div>
 						<div class="key-info">
-							<span class="label" id="brainlabelprivatekey" data-i18n="privateKeyWif">私钥(WIF格式)</span>
+							<div class="key-header">
+								<div class="key-title-group">
+									<span class="label" id="brainlabelprivatekey" data-i18n="privateKeyWif">私钥(WIF格式)</span>
+									<span class="key-role-tag role-private" data-i18n="badgePrivate">绝密 · 切勿泄露</span>
+								</div>
+								<button type="button" class="btn btn-copy btn-copy-private" data-copy-target="brainbtcprivwif">
+									<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/>
+										<path d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6"/>
+									</svg>
+									<span class="btn-copy-label" data-i18n="copyBtn">复制</span>
+								</button>
+							</div>
 							<span class="output" id="brainbtcprivwif"></span>
 						</div>
 					</div>

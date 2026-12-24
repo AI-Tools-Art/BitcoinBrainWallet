@@ -13,17 +13,25 @@
 			nativeName: "中文",
 			strings: {
 				pageTitle: "比特币脑钱包 - BitcoinBrainWallet",
+				langLabel: "语言",
 				tagline: "开源 JavaScript 比特币脑钱包工具",
 				panelTitle: "脑钱包",
 				downloadOffline: "下载离线单文件版 (.html)",
 				exporting: "正在打包离线版...",
 				passphrase: "口令",
+				passphrasePlaceholder: "请输入至少 15 个字符的高随机性口令（支持中英文、数字与符号）",
 				showPassphrase: "显示口令？",
 				print: "打印",
 				confirmPassphrase: "口令确认",
+				confirmPlaceholder: "请再次输入相同口令以防拼写错误",
 				algorithm: "算法：SHA256(口令)",
 				compressedAddress: "压缩地址？",
 				generateWallet: "生成脑钱包",
+				resultsTitle: "生成结果",
+				badgePublic: "公开 · 可收款",
+				badgePrivate: "绝密 · 切勿泄露",
+				copyBtn: "复制",
+				copiedBtn: "已复制",
 				addressLegacy: "比特币地址 (P2PKH / Legacy)",
 				addressSegwit: "隔离见证地址 (P2WPKH / Native SegWit)",
 				privateKeyWif: "私钥(WIF格式)",
@@ -75,17 +83,25 @@
 			nativeName: "English",
 			strings: {
 				pageTitle: "Bitcoin Brain Wallet - BitcoinBrainWallet",
+				langLabel: "Language",
 				tagline: "Open Source JavaScript Bitcoin Brain Wallet Tool",
 				panelTitle: "Brain Wallet",
 				downloadOffline: "Download Offline Single-File (.html)",
 				exporting: "Packaging offline file...",
 				passphrase: "Passphrase",
+				passphrasePlaceholder: "Enter a strong passphrase (at least 15 random characters, UTF-8 supported)",
 				showPassphrase: "Show?",
 				print: "Print",
 				confirmPassphrase: "Confirm",
+				confirmPlaceholder: "Re-enter the exact same passphrase to prevent typos",
 				algorithm: "Algorithm: SHA256(Passphrase)",
 				compressedAddress: "Compressed Address?",
 				generateWallet: "Generate Wallet",
+				resultsTitle: "Generated Wallet",
+				badgePublic: "Public · Share to Receive",
+				badgePrivate: "Secret · Never Share",
+				copyBtn: "Copy",
+				copiedBtn: "Copied",
 				addressLegacy: "Bitcoin Address (P2PKH / Legacy)",
 				addressSegwit: "SegWit Address (P2WPKH / Native SegWit)",
 				privateKeyWif: "Private Key (WIF)",
@@ -137,17 +153,25 @@
 			nativeName: "Français",
 			strings: {
 				pageTitle: "Portefeuille Cérébral Bitcoin - BitcoinBrainWallet",
+				langLabel: "Langue",
 				tagline: "Outil Open Source JavaScript de Portefeuille Cérébral Bitcoin",
 				panelTitle: "Portefeuille Cérébral",
 				downloadOffline: "Télécharger version hors ligne (.html)",
 				exporting: "Empaquetage hors ligne...",
 				passphrase: "Phrase secrète",
+				passphrasePlaceholder: "Saisissez une phrase secrète robuste (au moins 15 caractères aléatoires, UTF-8)",
 				showPassphrase: "Afficher ?",
 				print: "Imprimer",
 				confirmPassphrase: "Confirmation",
+				confirmPlaceholder: "Saisissez à nouveau la même phrase secrète pour éviter toute erreur",
 				algorithm: "Algorithme : SHA256(Phrase secrète)",
 				compressedAddress: "Adresse compressée ?",
 				generateWallet: "Générer le portefeuille",
+				resultsTitle: "Portefeuille généré",
+				badgePublic: "Public · Pour recevoir",
+				badgePrivate: "Secret · Ne jamais partager",
+				copyBtn: "Copier",
+				copiedBtn: "Copié",
 				addressLegacy: "Adresse Bitcoin (P2PKH / Legacy)",
 				addressSegwit: "Adresse SegWit (P2WPKH / Native SegWit)",
 				privateKeyWif: "Clé privée (format WIF)",
@@ -199,17 +223,25 @@
 			nativeName: "Русский",
 			strings: {
 				pageTitle: "Биткоин-мозговой кошелёк - BitcoinBrainWallet",
+				langLabel: "Язык",
 				tagline: "Инструмент биткоин-мозгового кошелька с открытым исходным кодом на JavaScript",
 				panelTitle: "Мозговой кошелёк",
 				downloadOffline: "Скачать офлайн-версию (.html)",
 				exporting: "Сборка офлайн-файла...",
 				passphrase: "Парольная фраза",
+				passphrasePlaceholder: "Введите надёжную фразу (не менее 15 случайных символов, UTF-8)",
 				showPassphrase: "Показать?",
 				print: "Печать",
 				confirmPassphrase: "Подтверждение",
+				confirmPlaceholder: "Введите ту же фразу повторно для проверки",
 				algorithm: "Алгоритм: SHA256(Парольная фраза)",
 				compressedAddress: "Сжатый адрес?",
 				generateWallet: "Создать кошелёк",
+				resultsTitle: "Результат генерации",
+				badgePublic: "Публичный · Для получения",
+				badgePrivate: "Секретно · Не передавать",
+				copyBtn: "Копировать",
+				copiedBtn: "Скопировано",
 				addressLegacy: "Биткоин-адрес (P2PKH / Legacy)",
 				addressSegwit: "SegWit-адрес (P2WPKH / Native SegWit)",
 				privateKeyWif: "Приватный ключ (формат WIF)",
@@ -261,17 +293,25 @@
 			nativeName: "Español",
 			strings: {
 				pageTitle: "Billetera Mental Bitcoin - BitcoinBrainWallet",
+				langLabel: "Idioma",
 				tagline: "Herramienta Open Source en JavaScript de Billetera Mental Bitcoin",
 				panelTitle: "Billetera Mental",
 				downloadOffline: "Descargar versión sin conexión (.html)",
 				exporting: "Empaquetando archivo sin conexión...",
 				passphrase: "Frase de paso",
+				passphrasePlaceholder: "Introduce una frase segura (al menos 15 caracteres aleatorios, UTF-8)",
 				showPassphrase: "¿Mostrar?",
 				print: "Imprimir",
 				confirmPassphrase: "Confirmar",
+				confirmPlaceholder: "Vuelve a escribir exactamente la misma frase de paso",
 				algorithm: "Algoritmo: SHA256(Frase de paso)",
 				compressedAddress: "¿Dirección comprimida?",
 				generateWallet: "Generar billetera",
+				resultsTitle: "Billetera generada",
+				badgePublic: "Pública · Para recibir",
+				badgePrivate: "Secreto · No compartir",
+				copyBtn: "Copiar",
+				copiedBtn: "Copiado",
 				addressLegacy: "Dirección Bitcoin (P2PKH / Legacy)",
 				addressSegwit: "Dirección SegWit (P2WPKH / Native SegWit)",
 				privateKeyWif: "Clave privada (formato WIF)",
@@ -323,17 +363,25 @@
 			nativeName: "العربية",
 			strings: {
 				pageTitle: "محفظة بيتكوين الذهنية - BitcoinBrainWallet",
+				langLabel: "اللغة",
 				tagline: "أداة مفتوحة المصدر بلغة JavaScript لإنشاء محفظة بيتكوين ذهنية",
 				panelTitle: "المحفظة الذهنية",
 				downloadOffline: "تنزيل النسخة المستقلة دون اتصال (.html)",
 				exporting: "جارٍ تجهيز الملف المستقل...",
 				passphrase: "عبارة المرور",
+				passphrasePlaceholder: "أدخل عبارة مرور قوية (15 حرفاً عشوائياً على الأقل، يدعم UTF-8)",
 				showPassphrase: "إظهار؟",
 				print: "طباعة",
 				confirmPassphrase: "تأكيد العبارة",
+				confirmPlaceholder: "أعد إدخال نفس عبارة المرور بالضبط لتجنب الأخطاء",
 				algorithm: "الخوارزمية: SHA256(عبارة المرور)",
 				compressedAddress: "عنوان مضغوط؟",
 				generateWallet: "توليد المحفظة",
+				resultsTitle: "المحفظة المُولَّدة",
+				badgePublic: "عام · للاستلام",
+				badgePrivate: "سري · لا تشاركه أبداً",
+				copyBtn: "نسخ",
+				copiedBtn: "تم النسخ",
 				addressLegacy: "عنوان بيتكوين (P2PKH / Legacy)",
 				addressSegwit: "عنوان SegWit (P2WPKH / Native SegWit)",
 				privateKeyWif: "المفتاح الخاص (تنسيق WIF)",
@@ -427,15 +475,25 @@
 		document.title = lang.strings.pageTitle;
 
 		if (document.querySelectorAll) {
+			var downloadBtn = document.getElementById ? document.getElementById("downloadoffline") : null;
 			var nodes = document.querySelectorAll("[data-i18n]");
 			for (var i = 0; i < nodes.length; i++) {
 				var el = nodes[i];
 				var key = el.getAttribute("data-i18n");
 				if (Object.prototype.hasOwnProperty.call(lang.strings, key)) {
-					if (el.id === "downloadoffline" && el.disabled) {
+					if ((el.id === "downloadoffline" || el.id === "downloadofflinelabel") && downloadBtn && downloadBtn.disabled) {
 						continue;
 					}
 					el.textContent = lang.strings[key];
+				}
+			}
+
+			var placeholderNodes = document.querySelectorAll("[data-i18n-placeholder]");
+			for (var p = 0; p < placeholderNodes.length; p++) {
+				var pEl = placeholderNodes[p];
+				var pKey = pEl.getAttribute("data-i18n-placeholder");
+				if (Object.prototype.hasOwnProperty.call(lang.strings, pKey) && pEl.setAttribute) {
+					pEl.setAttribute("placeholder", lang.strings[pKey]);
 				}
 			}
 		}

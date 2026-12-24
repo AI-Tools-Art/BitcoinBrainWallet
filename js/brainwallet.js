@@ -11,6 +11,8 @@
 		segwitNoteCompressed: "基于压缩公钥生成（BIP173 Bech32），可直接配合下方压缩私钥 (WIF) 导入现代钱包。",
 		segwitNoteUncompressed: "未生成：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）。如需生成隔离见证地址，请勾选上方「压缩地址？」。",
 		compressedSegwitHint: "提示：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）",
+		copyBtn: "复制",
+		copiedBtn: "已复制",
 		statusLocal: "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）",
 		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开"
 	};
@@ -35,6 +37,90 @@
 
 	var isTestnetActive = false;
 	var lastDerivedCompressed = null;
+	var copyTimers = [];
+
+	function copyTextToClipboard(text) {
+		if (!text) return Promise.resolve(false);
+		if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.writeText === "function") {
+			return global.navigator.clipboard.writeText(text).then(function () {
+				return true;
+			}, function () {
+				return fallbackCopyText(text);
+			});
+		}
+		return Promise.resolve(fallbackCopyText(text));
+	}
+
+	function fallbackCopyText(text) {
+		try {
+			var ta = document.createElement("textarea");
+			ta.value = text;
+			ta.setAttribute("readonly", "");
+			ta.style.position = "fixed";
+			ta.style.top = "-9999px";
+			ta.style.left = "-9999px";
+			document.body.appendChild(ta);
+			ta.focus();
+			ta.select();
+			var ok = document.execCommand && document.execCommand("copy");
+			if (ta.parentNode) {
+				ta.parentNode.removeChild(ta);
+			}
+			return !!ok;
+		} catch (e) {
+			return false;
+		}
+	}
+
+	function clearCopyTimers() {
+		for (var i = 0; i < copyTimers.length; i++) {
+			if (global.clearTimeout) {
+				global.clearTimeout(copyTimers[i]);
+			}
+		}
+		copyTimers = [];
+	}
+
+	function resetCopyButtons() {
+		clearCopyTimers();
+		if (!document.querySelectorAll) return;
+		var buttons = document.querySelectorAll(".btn-copy[data-copy-target]");
+		for (var i = 0; i < buttons.length; i++) {
+			var btn = buttons[i];
+			btn.classList.remove("copied");
+			var label = btn.querySelector ? btn.querySelector(".btn-copy-label") : null;
+			if (label) {
+				label.textContent = t("copyBtn");
+			}
+		}
+	}
+
+	function handleCopyClick(button) {
+		var targetId = button.getAttribute("data-copy-target");
+		if (!targetId) return;
+		var targetEl = document.getElementById(targetId);
+		if (!targetEl) return;
+		var text = (targetEl.textContent || "").trim();
+		if (!text) return;
+
+		copyTextToClipboard(text).then(function (ok) {
+			if (!ok) return;
+			button.classList.add("copied");
+			var label = button.querySelector ? button.querySelector(".btn-copy-label") : null;
+			if (label) {
+				label.textContent = t("copiedBtn");
+			}
+			if (global.setTimeout) {
+				var timer = global.setTimeout(function () {
+					button.classList.remove("copied");
+					if (label) {
+						label.textContent = t("copyBtn");
+					}
+				}, 1800);
+				copyTimers.push(timer);
+			}
+		});
+	}
 
 	var BrainWallet = {
 		minPassphraseLength: 15,
@@ -119,6 +205,7 @@
 			BrainWallet.updateCompressedHint();
 			BrainWallet.updateEntropy();
 			BrainWallet.updateProtocolStatus();
+			resetCopyButtons();
 		},
 
 		view: function () {
@@ -183,20 +270,24 @@
 			document.getElementById("brainqrcodepublic").innerHTML = "";
 			document.getElementById("brainqrcodesegwit").innerHTML = "";
 			document.getElementById("brainqrcodeprivate").innerHTML = "";
+			resetCopyButtons();
 		},
 
 		showToggle: function (checked) {
 			var passphraseInput = document.getElementById("brainpassphrase");
 			var confirmInput = document.getElementById("brainpassphraseconfirm");
 			var confirmLabel = document.getElementById("brainlabelconfirm");
+			var confirmRow = document.getElementById("brainconfirmrow");
 			if (checked) {
 				passphraseInput.setAttribute("type", "text");
 				confirmInput.classList.add("hidden-row");
 				confirmLabel.classList.add("hidden-row");
+				if (confirmRow) confirmRow.classList.add("is-hidden");
 			} else {
 				passphraseInput.setAttribute("type", "password");
 				confirmInput.classList.remove("hidden-row");
 				confirmLabel.classList.remove("hidden-row");
+				if (confirmRow) confirmRow.classList.remove("is-hidden");
 			}
 		},
 
@@ -262,6 +353,17 @@
 			printButton.addEventListener("click", function () {
 				global.print();
 			});
+
+			if (document.querySelectorAll) {
+				var copyButtons = document.querySelectorAll(".btn-copy[data-copy-target]");
+				for (var i = 0; i < copyButtons.length; i++) {
+					(function (btn) {
+						btn.addEventListener("click", function () {
+							handleCopyClick(btn);
+						});
+					})(copyButtons[i]);
+				}
+			}
 
 			if (global.I18n && typeof global.I18n.onChange === "function") {
 				global.I18n.onChange(BrainWallet.updateDynamicText);

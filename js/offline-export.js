@@ -74,6 +74,11 @@
 			confirmLabel.classList.remove("hidden-row");
 		}
 
+		var confirmRow = root.querySelector("#brainconfirmrow");
+		if (confirmRow) {
+			confirmRow.classList.remove("is-hidden");
+		}
+
 		var showCheckbox = root.querySelector("#brainpassphraseshow");
 		if (showCheckbox) {
 			showCheckbox.checked = false;
@@ -194,6 +199,15 @@
 			if (pEl) pEl.classList.remove("active");
 		}
 
+		var copyButtons = root.querySelectorAll(".btn-copy[data-copy-target]");
+		for (var cb = 0; cb < copyButtons.length; cb++) {
+			copyButtons[cb].classList.remove("copied");
+			var cbLabel = copyButtons[cb].querySelector ? copyButtons[cb].querySelector(".btn-copy-label") : null;
+			if (cbLabel) {
+				cbLabel.textContent = "复制";
+			}
+		}
+
 		var downloadBtn = root.querySelector("#downloadoffline");
 		if (downloadBtn && downloadBtn.parentNode) {
 			downloadBtn.parentNode.removeChild(downloadBtn);
@@ -263,6 +277,16 @@
 		}, 1000);
 	}
 
+	function setButtonLabel(button, text) {
+		if (!button) return;
+		var labelEl = button.querySelector ? (button.querySelector("#downloadofflinelabel") || button.querySelector("[data-i18n]")) : null;
+		if (labelEl) {
+			labelEl.textContent = text;
+		} else {
+			button.textContent = text;
+		}
+	}
+
 	var OfflineExport = {
 		filename: DOWNLOAD_FILENAME,
 		buildStandaloneHtml: buildStandaloneHtml,
@@ -275,7 +299,7 @@
 
 			if (button) {
 				button.disabled = true;
-				button.textContent = t("exporting");
+				setButtonLabel(button, t("exporting"));
 			}
 
 			buildStandaloneHtml()
@@ -288,7 +312,7 @@
 				.then(function () {
 					if (button) {
 						button.disabled = false;
-						button.textContent = t("downloadOffline");
+						setButtonLabel(button, t("downloadOffline"));
 					}
 				});
 		},
