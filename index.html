@@ -127,6 +127,7 @@
 							<span data-i18n="compressedAddress">压缩地址？</span>
 						</label>
 						<button tabindex="4" type="button" class="btn btn-primary" id="brainview" data-i18n="generateWallet">生成脑钱包</button>
+						<span id="braincompressedhint" class="compressed-hint" style="display: none;"></span>
 					</div>
 
 					<div class="row">
@@ -143,7 +144,7 @@
 						</div>
 					</div>
 
-					<div class="key-block public segwit">
+					<div id="brainsegwitblock" class="key-block public segwit">
 						<div id="brainqrcodesegwit" class="qrcode-box"></div>
 						<div class="key-info">
 							<span class="label" id="brainlabelsegwitaddress" data-i18n="addressSegwit">隔离见证地址 (P2WPKH / Native SegWit)</span>

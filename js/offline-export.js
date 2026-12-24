@@ -86,6 +86,18 @@
 			compressedCheckbox.setAttribute("checked", "");
 		}
 
+		var compressedHint = root.querySelector("#braincompressedhint");
+		if (compressedHint) {
+			compressedHint.textContent = "";
+			compressedHint.style.display = "none";
+			compressedHint.setAttribute("style", "display: none;");
+		}
+
+		var segwitBlock = root.querySelector("#brainsegwitblock");
+		if (segwitBlock) {
+			segwitBlock.classList.remove("segwit-unavailable");
+		}
+
 		var keyArea = root.querySelector("#brainkeyarea");
 		if (keyArea) {
 			keyArea.classList.remove("visible");

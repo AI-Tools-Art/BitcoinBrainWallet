@@ -244,6 +244,15 @@ html:not([lang="zh-CN"]) .commands .label {
 	color: #555;
 }
 
+.compressed-hint {
+	font-size: 12.5px;
+	color: #9a5b00;
+	background-color: #fffbe6;
+	border: 1px solid #ffe58f;
+	border-radius: 4px;
+	padding: 3px 8px;
+}
+
 #brainwarning {
 	font-size: 88%;
 	color: #8a5300;
@@ -615,6 +624,21 @@ html[dir="rtl"] .entropy-bar-fill {
 	background-color: #fffafa;
 }
 
+.key-block.segwit-unavailable {
+	border-style: dashed;
+	border-color: #f0dfa8;
+	background-color: #fffdf5;
+}
+
+.key-block.segwit-unavailable .qrcode-box,
+.key-block.segwit-unavailable .output {
+	display: none;
+}
+
+.key-block.segwit-unavailable .key-info .label {
+	color: #8a5300;
+}
+
 .qrcode-box {
 	flex-shrink: 0;
 	background: #fff;
@@ -736,6 +760,7 @@ html[dir="rtl"] .key-block.private .key-info .output {
 	#tagline,
 	.panel-header,
 	.commands,
+	.key-block.segwit-unavailable,
 	.footer {
 		display: none !important;
 	}

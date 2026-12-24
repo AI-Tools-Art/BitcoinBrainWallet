@@ -34,7 +34,8 @@
 				passphraseDoesNotMatch: "两次输入的口令不一致",
 				testnetActivated: "测试网模式已激活 (TESTNET)",
 				segwitNoteCompressed: "基于压缩公钥生成（BIP173 Bech32），可直接配合下方压缩私钥 (WIF) 导入现代钱包。",
-				segwitNoteUncompressed: "提示：P2WPKH 地址按协议固定由压缩公钥生成；若计划使用该地址收款并导入其他钱包，建议勾选上方「压缩地址？」获取对应的压缩私钥 (WIF)。",
+				segwitNoteUncompressed: "未生成：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）。如需生成隔离见证地址，请勾选上方「压缩地址？」。",
+				compressedSegwitHint: "提示：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）",
 				statusLocal: "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）",
 				statusOnline: "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开",
 				exportFileProtocolAlert:
@@ -95,7 +96,8 @@
 				passphraseDoesNotMatch: "Passphrases do not match.",
 				testnetActivated: "TESTNET MODE ACTIVATED",
 				segwitNoteCompressed: "Derived from the compressed public key (BIP173 Bech32). Compatible directly with the compressed WIF private key below in modern wallets.",
-				segwitNoteUncompressed: "Note: P2WPKH addresses always use the compressed public key by protocol. If you plan to receive funds here and import into another wallet, keep \"Compressed Address?\" checked to get the matching compressed WIF private key.",
+				segwitNoteUncompressed: "Not generated: Only the compressed address format supports SegWit (P2WPKH / bc1q) addresses. Check \"Compressed Address?\" above to generate a SegWit address.",
+				compressedSegwitHint: "Note: Only compressed address format supports SegWit (P2WPKH / bc1q) addresses",
 				statusLocal: "✔ Running locally via file:// (recommended for offline private key security)",
 				statusOnline: "⚠ Running over a network protocol. Save this tool locally and open it offline on an air-gapped device.",
 				exportFileProtocolAlert:
@@ -156,7 +158,8 @@
 				passphraseDoesNotMatch: "Les deux phrases secrètes ne correspondent pas.",
 				testnetActivated: "MODE TESTNET ACTIVÉ",
 				segwitNoteCompressed: "Générée à partir de la clé publique compressée (BIP173 Bech32), directement compatible avec la clé privée WIF compressée ci-dessous.",
-				segwitNoteUncompressed: "Remarque : L'adresse P2WPKH utilise toujours la clé publique compressée selon le protocole. Pour l'importer dans un portefeuille moderne, cochez « Adresse compressée ? » afin d'obtenir la clé privée WIF compressée correspondante.",
+				segwitNoteUncompressed: "Non générée : seul le format d'adresse compressée prend en charge les adresses SegWit (P2WPKH / bc1q). Cochez « Adresse compressée ? » ci-dessus pour générer une adresse SegWit.",
+				compressedSegwitHint: "Remarque : seul le format d'adresse compressée prend en charge les adresses SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ Exécution en mode fichier local file:// (recommandé hors ligne pour la sécurité de vos clés)",
 				statusOnline: "⚠ Exécution via un protocole réseau. Enregistrez cet outil localement et ouvrez-le hors ligne.",
 				exportFileProtocolAlert:
@@ -217,7 +220,8 @@
 				passphraseDoesNotMatch: "Введённые парольные фразы не совпадают.",
 				testnetActivated: "РЕЖИМ TESTNET АКТИВИРОВАН",
 				segwitNoteCompressed: "Создан на основе сжатого публичного ключа (BIP173 Bech32) и напрямую совместим со сжатым WIF-ключом ниже в современных кошельках.",
-				segwitNoteUncompressed: "Примечание: адрес P2WPKH по протоколу всегда использует сжатый публичный ключ. Чтобы импортировать его в современный кошелёк, отметьте «Сжатый адрес?» для получения соответствующего сжатого WIF-ключа.",
+				segwitNoteUncompressed: "Не создан: только сжатый формат адреса поддерживает адреса SegWit (P2WPKH / bc1q). Отметьте «Сжатый адрес?» выше, чтобы сгенерировать SegWit-адрес.",
+				compressedSegwitHint: "Примечание: только сжатый формат адреса поддерживает SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ Запущено локально через file:// (рекомендуется для офлайн-безопасности приватного ключа)",
 				statusOnline: "⚠ Запущено по сетевому протоколу. Сохраните инструмент локально и откройте его без подключения к сети.",
 				exportFileProtocolAlert:
@@ -278,7 +282,8 @@
 				passphraseDoesNotMatch: "Las frases de paso no coinciden.",
 				testnetActivated: "MODO TESTNET ACTIVADO",
 				segwitNoteCompressed: "Generada a partir de la clave pública comprimida (BIP173 Bech32), compatible directamente con la clave privada WIF comprimida de abajo.",
-				segwitNoteUncompressed: "Nota: Las direcciones P2WPKH siempre usan la clave pública comprimida por protocolo. Si planeas usarla e importarla en otra billetera, marca «¿Dirección comprimida?» para obtener la clave privada WIF comprimida correspondiente.",
+				segwitNoteUncompressed: "No generada: solo el formato de dirección comprimida admite direcciones SegWit (P2WPKH / bc1q). Marca «¿Dirección comprimida?» arriba para generar una dirección SegWit.",
+				compressedSegwitHint: "Nota: solo el formato de dirección comprimida admite direcciones SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ Ejecutándose en modo archivo local file:// (recomendado sin conexión para proteger tu clave privada)",
 				statusOnline: "⚠ Ejecutándose mediante un protocolo de red. Guarda esta herramienta localmente y ábrela sin conexión.",
 				exportFileProtocolAlert:
@@ -339,7 +344,8 @@
 				passphraseDoesNotMatch: "عبارتا المرور غير متطابقتين.",
 				testnetActivated: "تم تفعيل وضع الشبكة التجريبية (TESTNET)",
 				segwitNoteCompressed: "مُنشأ من المفتاح العام المضغوط (BIP173 Bech32)، ومتوافق مباشرةً مع المفتاح الخاص المضغوط (WIF) أدناه في المحافظ الحديثة.",
-				segwitNoteUncompressed: "ملاحظة: يستخدم عنوان P2WPKH دائماً المفتاح العام المضغوط وفقاً للبروتوكول. إذا كنت تخطط لاستلام الأموال عليه واستيراده إلى محفظة أخرى، يُنصح بتحديد «عنوان مضغوط؟» أعلاه للحصول على المفتاح الخاص المضغوط (WIF) المطابق.",
+				segwitNoteUncompressed: "لم يُنشأ: يدعم تنسيق العنوان المضغوط فقط عناوين SegWit (P2WPKH / bc1q). حدّد «عنوان مضغوط؟» أعلاه لتوليد عنوان SegWit.",
+				compressedSegwitHint: "ملاحظة: يدعم تنسيق العنوان المضغوط فقط عناوين SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ يعمل حالياً في وضع الملف المحلي file:// (موصى به دون اتصال لضمان أمان المفتاح الخاص)",
 				statusOnline: "⚠ يعمل حالياً عبر بروتوكول شبكة. يُنصح بحفظ هذه الأداة محلياً وفتحها على جهاز غير متصل بالإنترنت.",
 				exportFileProtocolAlert:

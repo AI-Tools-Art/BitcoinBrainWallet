@@ -9,7 +9,8 @@
 		passphraseDoesNotMatch: "两次输入的口令不一致",
 		testnetActivated: "测试网模式已激活 (TESTNET)",
 		segwitNoteCompressed: "基于压缩公钥生成（BIP173 Bech32），可直接配合下方压缩私钥 (WIF) 导入现代钱包。",
-		segwitNoteUncompressed: "提示：P2WPKH 地址按协议固定由压缩公钥生成；若计划使用该地址收款并导入其他钱包，建议勾选上方「压缩地址？」获取对应的压缩私钥 (WIF)。",
+		segwitNoteUncompressed: "未生成：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）。如需生成隔离见证地址，请勾选上方「压缩地址？」。",
+		compressedSegwitHint: "提示：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）",
 		statusLocal: "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）",
 		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开"
 	};
@@ -44,11 +45,14 @@
 			var btcKey = new Bitcoin.ECKey(bytes);
 			btcKey.setCompressed(!!compressed);
 
-			// 按 BIP141 / BIP173 规范，P2WPKH (bc1q / tb1q) 始终使用 33 字节压缩公钥
-			var compressedPub = btcKey.getPubPoint().getEncoded(1);
-			var segwitPubKeyHash = Bitcoin.Util.sha256ripe160(compressedPub);
-			var hrp = (Bitcoin.Address.networkVersion === 0x6F) ? "tb" : "bc";
-			var segwitAddress = global.Bech32.encodeSegWitAddress(hrp, 0, segwitPubKeyHash);
+			// 按 BIP141 / BIP173 规范，仅压缩公钥格式支持 P2WPKH (bc1q / tb1q) 隔离见证地址
+			var segwitAddress = "";
+			if (compressed) {
+				var compressedPub = btcKey.getPubPoint().getEncoded(1);
+				var segwitPubKeyHash = Bitcoin.Util.sha256ripe160(compressedPub);
+				var hrp = (Bitcoin.Address.networkVersion === 0x6F) ? "tb" : "bc";
+				segwitAddress = global.Bech32.encodeSegWitAddress(hrp, 0, segwitPubKeyHash);
+			}
 
 			return {
 				address: btcKey.getBitcoinAddress(),
@@ -58,10 +62,31 @@
 		},
 
 		updateSegwitNote: function (compressed) {
+			var segwitBlockEl = document.getElementById("brainsegwitblock");
 			var segwitNoteEl = document.getElementById("brainsegwitnote");
+			if (segwitBlockEl) {
+				if (compressed) {
+					segwitBlockEl.classList.remove("segwit-unavailable");
+				} else {
+					segwitBlockEl.classList.add("segwit-unavailable");
+				}
+			}
 			if (!segwitNoteEl) return;
 			segwitNoteEl.textContent = compressed ? t("segwitNoteCompressed") : t("segwitNoteUncompressed");
 			segwitNoteEl.className = compressed ? "key-note" : "key-note warn";
+		},
+
+		updateCompressedHint: function () {
+			var hintEl = document.getElementById("braincompressedhint");
+			var compressedCheckbox = document.getElementById("braincompressed");
+			if (!hintEl || !compressedCheckbox) return;
+			if (compressedCheckbox.checked) {
+				hintEl.textContent = "";
+				hintEl.style.display = "none";
+			} else {
+				hintEl.textContent = t("compressedSegwitHint");
+				hintEl.style.display = "inline-block";
+			}
 		},
 
 		updateEntropy: function () {
@@ -91,6 +116,7 @@
 				BrainWallet.updateSegwitNote(lastDerivedCompressed);
 			}
 
+			BrainWallet.updateCompressedHint();
 			BrainWallet.updateEntropy();
 			BrainWallet.updateProtocolStatus();
 		},
@@ -117,11 +143,16 @@
 
 					BrainWallet.updateSegwitNote(compressed);
 
-					global.QRCodeHelper.showQrCode({
+					var qrMap = {
 						brainqrcodepublic: wallet.address,
-						brainqrcodesegwit: wallet.segwitAddress,
 						brainqrcodeprivate: wallet.privateKeyWif
-					});
+					};
+					if (compressed && wallet.segwitAddress) {
+						qrMap.brainqrcodesegwit = wallet.segwitAddress;
+					} else {
+						document.getElementById("brainqrcodesegwit").innerHTML = "";
+					}
+					global.QRCodeHelper.showQrCode(qrMap);
 					document.getElementById("brainkeyarea").classList.add("visible");
 				} else {
 					global.alert(t("passphraseTooShort") + t("passphraseWarning"));
@@ -140,6 +171,10 @@
 			document.getElementById("brainbtcaddress").textContent = "";
 			document.getElementById("brainbtcsegwitaddress").textContent = "";
 			document.getElementById("brainbtcprivwif").textContent = "";
+			var segwitBlockEl = document.getElementById("brainsegwitblock");
+			if (segwitBlockEl) {
+				segwitBlockEl.classList.remove("segwit-unavailable");
+			}
 			var segwitNoteEl = document.getElementById("brainsegwitnote");
 			if (segwitNoteEl) {
 				segwitNoteEl.textContent = "";
@@ -193,6 +228,7 @@
 			var passphraseInput = document.getElementById("brainpassphrase");
 			var confirmInput = document.getElementById("brainpassphraseconfirm");
 			var showCheckbox = document.getElementById("brainpassphraseshow");
+			var compressedCheckbox = document.getElementById("braincompressed");
 			var viewButton = document.getElementById("brainview");
 			var printButton = document.getElementById("brainprint");
 
@@ -212,6 +248,12 @@
 			showCheckbox.addEventListener("change", function () {
 				BrainWallet.showToggle(this.checked);
 			});
+
+			if (compressedCheckbox) {
+				compressedCheckbox.addEventListener("change", function () {
+					BrainWallet.updateCompressedHint();
+				});
+			}
 
 			viewButton.addEventListener("click", function () {
 				BrainWallet.view();
