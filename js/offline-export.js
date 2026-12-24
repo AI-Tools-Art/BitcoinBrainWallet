@@ -6,6 +6,39 @@
 (function (global) {
 	var DOWNLOAD_FILENAME = "BitcoinBrainWallet-offline.html";
 
+	var ALLOWED_STYLESHEETS = {
+		"css/style.css": true
+	};
+
+	var ALLOWED_SCRIPTS = {
+		"lib/crypto-js/crypto.js": true,
+		"lib/crypto-js/sha256.js": true,
+		"lib/crypto-js/pbkdf2.js": true,
+		"lib/crypto-js/hmac.js": true,
+		"lib/crypto-js/aes.js": true,
+		"lib/crypto-js/blockmodes.js": true,
+		"lib/crypto-js/ripemd160.js": true,
+		"lib/securerandom.js": true,
+		"lib/ellipticcurve.js": true,
+		"lib/secrets.js": true,
+		"lib/biginteger.js": true,
+		"lib/qrcode.js": true,
+		"lib/bitcoinjs/bitcoin.js": true,
+		"lib/bitcoinjs/base58.js": true,
+		"lib/bitcoinjs/address.js": true,
+		"lib/bitcoinjs/ecdsa.js": true,
+		"lib/bitcoinjs/eckey.js": true,
+		"lib/bitcoinjs/util.js": true,
+		"lib/scrypt.js": true,
+		"js/i18n.js": true,
+		"js/entropy.js": true,
+		"js/bech32.js": true,
+		"js/qrcode-helper.js": true,
+		"js/brainwallet.js": true,
+		"js/tx-signer.js": true,
+		"js/tx-ui.js": true
+	};
+
 	var FALLBACK_MESSAGES = {
 		downloadOffline: "下载离线单文件版 (.html)",
 		exporting: "正在打包离线版...",
@@ -26,11 +59,18 @@
 
 	function escapeClosingTag(text, tagName) {
 		var re = new RegExp("</(" + tagName + ")", "gi");
+		if (tagName === "style") {
+			return text.replace(re, "\\3c /$1");
+		}
 		return text.replace(re, "<\\/$1");
 	}
 
 	function fetchText(url) {
-		return global.fetch(url, { cache: "no-cache" }).then(function (response) {
+		return global.fetch(url, {
+			cache: "no-cache",
+			credentials: "omit",
+			referrerPolicy: "no-referrer"
+		}).then(function (response) {
 			if (!response.ok) {
 				throw new Error(t("exportFetchFailed") + " (" + response.status + "): " + url);
 			}
@@ -38,10 +78,72 @@
 		});
 	}
 
+	function stripForeignInjectedNodes(root) {
+		// 彻底剥离浏览器扩展或外部脚本向 <head> / <body> 注入的任意陌生节点，防止被打包进离线单文件钱包
+		var forbidden = root.querySelectorAll("iframe, object, embed, base, noscript");
+		for (var f = 0; f < forbidden.length; f++) {
+			if (forbidden[f].parentNode) forbidden[f].parentNode.removeChild(forbidden[f]);
+		}
+
+		var head = root.querySelector("head");
+		if (head) {
+			var headChildren = Array.prototype.slice.call(head.children);
+			for (var h = 0; h < headChildren.length; h++) {
+				var el = headChildren[h];
+				var tag = el.tagName ? el.tagName.toUpperCase() : "";
+				if (tag === "META" || tag === "TITLE") continue;
+				if (tag === "LINK" && el.getAttribute("rel") === "stylesheet" && ALLOWED_STYLESHEETS[el.getAttribute("href")]) {
+					continue;
+				}
+				head.removeChild(el);
+			}
+		}
+
+		var body = root.querySelector("body");
+		if (body) {
+			var bodyChildren = Array.prototype.slice.call(body.children);
+			for (var b = 0; b < bodyChildren.length; b++) {
+				var bEl = bodyChildren[b];
+				var bTag = bEl.tagName ? bEl.tagName.toUpperCase() : "";
+				if (bEl.id === "main" || bEl.id === "frameguard") continue;
+				if (bTag === "SCRIPT" && ALLOWED_SCRIPTS[bEl.getAttribute("src")]) {
+					continue;
+				}
+				body.removeChild(bEl);
+			}
+		}
+
+		// 剥离 #main 内部可能被扩展注入的陌生 <script> / <style> / <link>
+		var mainEl = root.querySelector("#main");
+		if (mainEl) {
+			var rogueInMain = mainEl.querySelectorAll("script, style, link");
+			for (var r = 0; r < rogueInMain.length; r++) {
+				if (rogueInMain[r].parentNode) rogueInMain[r].parentNode.removeChild(rogueInMain[r]);
+			}
+		}
+	}
+
 	function sanitizeClone(root) {
+		stripForeignInjectedNodes(root);
+
 		root.setAttribute("data-standalone", "true");
 		root.setAttribute("lang", "zh-CN");
 		root.setAttribute("dir", "ltr");
+
+		var titleEl = root.querySelector("title");
+		if (titleEl) {
+			titleEl.textContent = "比特币脑钱包 - BitcoinBrainWallet";
+		}
+
+		var frameGuard = root.querySelector("#frameguard");
+		if (frameGuard) {
+			frameGuard.style.display = "none";
+			frameGuard.setAttribute("style", "display: none;");
+		}
+		var mainWrap = root.querySelector("#main");
+		if (mainWrap) {
+			mainWrap.removeAttribute("style");
+		}
 
 		var langButtons = root.querySelectorAll(".lang-btn[data-lang]");
 		for (var b = 0; b < langButtons.length; b++) {
@@ -354,6 +456,14 @@
 		if (txHighFeeGate) { txHighFeeGate.style.display = "none"; txHighFeeGate.setAttribute("style", "display: none;"); }
 		var txSignBtn = root.querySelector("#txsignbtn");
 		if (txSignBtn) { txSignBtn.disabled = false; txSignBtn.removeAttribute("disabled"); }
+		var txPrepFetchBtn = root.querySelector("#txprepfetchbtn");
+		if (txPrepFetchBtn) { txPrepFetchBtn.disabled = false; txPrepFetchBtn.removeAttribute("disabled"); }
+		var txPrepFetchLbl = root.querySelector("#txprepfetchlabel");
+		if (txPrepFetchLbl) { txPrepFetchLbl.textContent = "查询可花收款记录"; }
+		var txBroadBtn = root.querySelector("#txbroadcastbtn");
+		if (txBroadBtn) { txBroadBtn.disabled = false; txBroadBtn.removeAttribute("disabled"); }
+		var txBroadLbl = root.querySelector("#txbroadcastbtnlabel");
+		if (txBroadLbl) { txBroadLbl.textContent = "广播交易到比特币网络"; }
 
 		var txWif = root.querySelector("#txwif");
 		if (txWif) {
@@ -387,10 +497,12 @@
 		}
 
 		var txHideIds = [
+			"brainweakwarn",
 			"txpreputxobox",
 			"txprepbuilder",
 			"txprepfees",
 			"txpreperror",
+			"txprephighfeewarn",
 			"txprepbuilderr",
 			"tximportstatus",
 			"txconfirmcard",
@@ -429,9 +541,11 @@
 		}
 
 		var txClearTextIds = [
+			"brainweakwarn",
 			"txprepenv",
 			"txprepfees",
 			"txpreperror",
+			"txprephighfeewarn",
 			"txprepbuilderr",
 			"txprepbilljson",
 			"txprepbillqrmeta",
@@ -474,6 +588,10 @@
 
 		styleLinks.forEach(function (linkEl) {
 			var href = linkEl.getAttribute("href");
+			if (!ALLOWED_STYLESHEETS[href]) {
+				if (linkEl.parentNode) linkEl.parentNode.removeChild(linkEl);
+				return;
+			}
 			tasks.push(
 				fetchText(href).then(function (cssText) {
 					var styleEl = document.createElement("style");
@@ -486,8 +604,8 @@
 
 		scriptTags.forEach(function (scriptEl) {
 			var src = scriptEl.getAttribute("src");
-			if (scriptEl.getAttribute("data-offline-exclude") === "true") {
-				scriptEl.parentNode.removeChild(scriptEl);
+			if (scriptEl.getAttribute("data-offline-exclude") === "true" || !ALLOWED_SCRIPTS[src]) {
+				if (scriptEl.parentNode) scriptEl.parentNode.removeChild(scriptEl);
 				return;
 			}
 			tasks.push(

@@ -17,11 +17,36 @@
 		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开"
 	};
 
-	function t(key) {
+	function t(key, params) {
 		if (global.I18n && typeof global.I18n.t === "function") {
-			return global.I18n.t(key);
+			return global.I18n.t(key, params);
 		}
-		return FALLBACK_MESSAGES[key] || key;
+		var str = FALLBACK_MESSAGES[key] || key;
+		if (params && typeof str === "string") {
+			for (var k in params) {
+				if (Object.prototype.hasOwnProperty.call(params, k)) {
+					str = str.split("{" + k + "}").join(String(params[k]));
+				}
+			}
+		}
+		return str;
+	}
+
+	function isEmbeddedInFrame() {
+		try {
+			return !!(global.top && global.self && global.self !== global.top);
+		} catch (e) {
+			return true;
+		}
+	}
+
+	function enforceAntiFraming() {
+		if (!isEmbeddedInFrame()) return false;
+		var guard = document.getElementById("frameguard");
+		var mainEl = document.getElementById("main");
+		if (guard) guard.style.display = "flex";
+		if (mainEl) mainEl.style.display = "none";
+		return true;
 	}
 
 	function safeDecodeURIComponent(str) {
@@ -56,6 +81,7 @@
 	var networkListeners = [];
 	var lastDerivedCompressed = null;
 	var lastDerivedWallet = null;
+	var lastDerivedWeakInfo = null;
 	var copyTimers = [];
 
 	var TEST_CHAINS = {
@@ -335,13 +361,16 @@
 
 		// 根据口令计算比特币地址（P2PKH + P2WPKH）与 WIF 私钥（纯计算方法，便于测试复用）
 		deriveWallet: function (passphrase, compressed) {
+			if (Bitcoin.Address.networkVersion !== 0x00 && Bitcoin.Address.networkVersion !== 0x6F) {
+				throw new Error("Unsupported Address.networkVersion: " + Bitcoin.Address.networkVersion);
+			}
 			var useTestnet = (Bitcoin.Address.networkVersion === 0x6F);
 			var expectedPrefix = useTestnet ? 0xEF : 0x80;
 			if (Bitcoin.ECKey.privateKeyPrefix !== expectedPrefix) {
 				throw new Error("Network configuration mismatch between Address.networkVersion and ECKey.privateKeyPrefix");
 			}
 
-			var bytes = Crypto.SHA256(passphrase, { asBytes: true });
+			var bytes = Crypto.SHA256(String(passphrase), { asBytes: true });
 			var btcKey = new Bitcoin.ECKey(bytes);
 			try {
 				if (!btcKey || !btcKey.priv || btcKey.error) {
@@ -390,9 +419,27 @@
 					privateKeyWif: privateKeyWif
 				};
 			} finally {
-				// 立即清空 lib/bitcoinjs/eckey.js 自动写入的全局 KeyPool，防止私钥残留在内存中
+				// 立即擦除原始私钥字节与 lib/bitcoinjs/eckey.js 自动写入的全局 KeyPool，防止私钥滞留内存
+				if (bytes && bytes.length) {
+					for (var bi = 0; bi < bytes.length; bi++) bytes[bi] = 0;
+				}
+				if (btcKey) {
+					btcKey.priv = null;
+				}
 				clearKeyPool();
 			}
+		},
+
+		updateWeakKeyWarning: function () {
+			var warnEl = document.getElementById("brainweakwarn");
+			if (!warnEl) return;
+			if (!lastDerivedWeakInfo) {
+				warnEl.textContent = "";
+				warnEl.style.display = "none";
+				return;
+			}
+			warnEl.textContent = t("brainWeakKeyWarn", { bits: lastDerivedWeakInfo.bitsText });
+			warnEl.style.display = "block";
 		},
 
 		updateSegwitNote: function (compressed) {
@@ -444,6 +491,7 @@
 			if (keyArea && keyArea.classList.contains("visible") && lastDerivedCompressed !== null) {
 				BrainWallet.updateSegwitNote(lastDerivedCompressed);
 			}
+			BrainWallet.updateWeakKeyWarning();
 
 			BrainWallet.updateCompressedHint();
 			BrainWallet.updateEntropy();
@@ -468,6 +516,14 @@
 					var wallet = BrainWallet.deriveWallet(key, compressed);
 					lastDerivedCompressed = compressed;
 					lastDerivedWallet = wallet;
+					lastDerivedWeakInfo = null;
+					if (global.PassphraseEntropy && typeof global.PassphraseEntropy.analyze === "function") {
+						var ent = global.PassphraseEntropy.analyze(key);
+						if (ent && (ent.bits < 64 || (ent.flags.hasCommonPattern && ent.bits < 96))) {
+							lastDerivedWeakInfo = { bitsText: global.PassphraseEntropy.formatBits(ent.bits) };
+						}
+					}
+					BrainWallet.updateWeakKeyWarning();
 					document.getElementById("brainbtcaddress").textContent = wallet.address;
 					document.getElementById("brainbtcsegwitaddress").textContent = wallet.segwitAddress;
 					document.getElementById("brainbtcprivwif").textContent = wallet.privateKeyWif;
@@ -497,13 +553,18 @@
 
 		clear: function () {
 			var keyArea = document.getElementById("brainkeyarea");
-			keyArea.classList.remove("visible");
+			if (keyArea) keyArea.classList.remove("visible");
 			lastDerivedCompressed = null;
 			lastDerivedWallet = null;
+			lastDerivedWeakInfo = null;
+			BrainWallet.updateWeakKeyWarning();
 			clearKeyPool();
-			document.getElementById("brainbtcaddress").textContent = "";
-			document.getElementById("brainbtcsegwitaddress").textContent = "";
-			document.getElementById("brainbtcprivwif").textContent = "";
+			var addrEl = document.getElementById("brainbtcaddress");
+			var swEl = document.getElementById("brainbtcsegwitaddress");
+			var wifEl = document.getElementById("brainbtcprivwif");
+			if (addrEl) addrEl.textContent = "";
+			if (swEl) swEl.textContent = "";
+			if (wifEl) wifEl.textContent = "";
 			var segwitBlockEl = document.getElementById("brainsegwitblock");
 			if (segwitBlockEl) {
 				segwitBlockEl.classList.remove("segwit-unavailable");
@@ -513,10 +574,31 @@
 				segwitNoteEl.textContent = "";
 				segwitNoteEl.className = "key-note";
 			}
-			document.getElementById("brainqrcodepublic").innerHTML = "";
-			document.getElementById("brainqrcodesegwit").innerHTML = "";
-			document.getElementById("brainqrcodeprivate").innerHTML = "";
+			var qrPub = document.getElementById("brainqrcodepublic");
+			var qrSw = document.getElementById("brainqrcodesegwit");
+			var qrPriv = document.getElementById("brainqrcodeprivate");
+			if (qrPub) qrPub.innerHTML = "";
+			if (qrSw) qrSw.innerHTML = "";
+			if (qrPriv) qrPriv.innerHTML = "";
 			resetCopyButtons();
+		},
+
+		// 退出页面或进入浏览器 bfcache 时彻底擦除口令、私钥与派生展示
+		wipeAllSecrets: function () {
+			var passphraseInput = document.getElementById("brainpassphrase");
+			var confirmInput = document.getElementById("brainpassphraseconfirm");
+			var showCheckbox = document.getElementById("brainpassphraseshow");
+			if (passphraseInput) {
+				passphraseInput.value = "";
+				passphraseInput.setAttribute("type", "password");
+			}
+			if (confirmInput) confirmInput.value = "";
+			if (showCheckbox) {
+				showCheckbox.checked = false;
+				BrainWallet.showToggle(false);
+			}
+			BrainWallet.clear();
+			BrainWallet.updateEntropy();
 		},
 
 		showToggle: function (checked) {
@@ -565,6 +647,8 @@
 		},
 
 		init: function () {
+			if (enforceAntiFraming()) return;
+
 			var passphraseInput = document.getElementById("brainpassphrase");
 			var confirmInput = document.getElementById("brainpassphraseconfirm");
 			var showCheckbox = document.getElementById("brainpassphraseshow");
@@ -648,6 +732,10 @@
 						});
 					})(chainButtons[c]);
 				}
+			}
+
+			if (global.addEventListener) {
+				global.addEventListener("pagehide", BrainWallet.wipeAllSecrets);
 			}
 
 			BrainWallet.checkTestnetMode();

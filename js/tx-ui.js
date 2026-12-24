@@ -75,6 +75,16 @@
 		blockchair: true
 	};
 
+	function isTestnetUrl(urlStr) {
+		var lower = String(urlStr || "").toLowerCase();
+		return (
+			lower.indexOf("testnet") !== -1 ||
+			lower.indexOf("signet") !== -1 ||
+			lower.indexOf("mutinynet") !== -1 ||
+			lower.indexOf("btc-testnet") !== -1
+		);
+	}
+
 	function assertEndpointMatchesNetwork(ep, testnet) {
 		if (!ep || !ep.base || !ep.explorer || !ep.push) {
 			throw new Error("Invalid API endpoint configuration");
@@ -85,15 +95,14 @@
 			if (u.indexOf("https://") !== 0) {
 				throw new Error("Insecure API endpoint URL: " + u);
 			}
-			var lower = u.toLowerCase();
-			var looksTest =
-				lower.indexOf("testnet") !== -1 ||
-				lower.indexOf("signet") !== -1 ||
-				lower.indexOf("mutinynet") !== -1 ||
-				lower.indexOf("btc-testnet") !== -1;
+			var looksTest = isTestnetUrl(u);
 			if (!testnet && looksTest) {
 				throw new Error("Mainnet isolation violation: refused testnet endpoint " + u);
 			}
+		}
+		// 测试网模式下反向断言 API 与浏览器基址绝不误指主网（blockchair 手动广播页 /broadcast 为通用页除外）
+		if (testnet && (!isTestnetUrl(ep.base) || !isTestnetUrl(ep.explorer))) {
+			throw new Error("Testnet isolation violation: refused mainnet API endpoint");
 		}
 		return ep;
 	}
@@ -238,6 +247,7 @@
 		BILL_INVALID_JSON: "txErrBillInvalidJson",
 		BILL_UNSUPPORTED_FORMAT: "txErrBillUnsupported",
 		BILL_NETWORK_MISMATCH: "txErrBillNetwork",
+		BILL_SCRIPT_MISMATCH: "txErrBillScriptMismatch",
 		BILL_KEY_MISMATCH: "txErrBillKeyMismatch",
 		BROADCAST_NETWORK_MISMATCH: "txErrBroadcastNetworkMismatch"
 	};
@@ -247,6 +257,7 @@
 	var currentUnit = "btc";  // "btc" | "sat"
 	var currentKeyInfo = null;
 	var importedFromAddress = "";
+	var importedBillMissingFrom = false;
 	var lastSignedResult = null;
 	var signedTxNetworks = Object.create(null); // rawHex -> { isTestnet, chain }
 	var lastBroadcastState = null;
@@ -254,6 +265,7 @@
 	var highFeeBlocked = false;
 	var lastHighFeeSig = "";
 	var networkEpoch = 0;
+	var activeFetchControllers = [];
 
 	// 步骤 ① 观察模式状态
 	var prepState = {
@@ -494,7 +506,7 @@
 			'<div class="tx-grid-out">' +
 				'<div class="tx-field tx-span-addr">' +
 					'<label class="tx-sublabel" data-tx-i18n="txOutputAddress">' + escapeHtml(t("txOutputAddress")) + '</label>' +
-					'<input type="text" class="text-input tx-mono-input tx-out-addr" autocomplete="off" spellcheck="false" placeholder="' + escapeHtml(t("txOutputAddressPlaceholder")) + '" value="' + escapeHtml(options.address || "") + '">' +
+					'<input type="text" class="text-input tx-mono-input tx-out-addr" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="' + escapeHtml(t("txOutputAddressPlaceholder")) + '" value="' + escapeHtml(options.address || "") + '">' +
 				'</div>' +
 				'<div class="tx-field tx-span-outamt">' +
 					'<div class="tx-sublabel-row">' +
@@ -602,7 +614,89 @@
 		return clean;
 	}
 
-	var SAFE_FETCH_GET_OPTS = { credentials: "omit", referrerPolicy: "no-referrer" };
+	var FETCH_TIMEOUT_MS = 20000;
+
+	function abortInFlightRequests() {
+		for (var i = 0; i < activeFetchControllers.length; i++) {
+			try {
+				activeFetchControllers[i].abort();
+			} catch (e) {}
+		}
+		activeFetchControllers = [];
+	}
+
+	function fetchWithTimeout(url, extraOpts, timeoutMs) {
+		var opts = {
+			credentials: "omit",
+			referrerPolicy: "no-referrer"
+		};
+		if (extraOpts) {
+			for (var k in extraOpts) {
+				if (Object.prototype.hasOwnProperty.call(extraOpts, k)) {
+					opts[k] = extraOpts[k];
+				}
+			}
+		}
+
+		var ms = timeoutMs || FETCH_TIMEOUT_MS;
+		var controller = (typeof AbortController === "function") ? new AbortController() : null;
+		if (controller) {
+			opts.signal = controller.signal;
+			activeFetchControllers.push(controller);
+		}
+
+		var timerId = null;
+		var timedOut = false;
+		var timeoutPromise = new Promise(function (_, reject) {
+			if (global.setTimeout) {
+				timerId = global.setTimeout(function () {
+					timedOut = true;
+					if (controller) {
+						try { controller.abort(); } catch (e) {}
+					}
+					reject(new Error(t("txErrTimeout")));
+				}, ms);
+			}
+		});
+
+		function cleanup() {
+			if (timerId !== null && global.clearTimeout) {
+				global.clearTimeout(timerId);
+				timerId = null;
+			}
+			if (controller) {
+				var idx = activeFetchControllers.indexOf(controller);
+				if (idx !== -1) activeFetchControllers.splice(idx, 1);
+			}
+		}
+
+		var reqPromise = Promise.resolve().then(function () {
+			return global.fetch(url, opts);
+		});
+
+		return Promise.race([reqPromise, timeoutPromise]).then(function (resp) {
+			cleanup();
+			return resp;
+		}, function (err) {
+			cleanup();
+			if (timedOut) throw new Error(t("txErrTimeout"));
+			throw err;
+		});
+	}
+
+	// 严格校验并过滤外部节点推荐费率，防止异常/恶意超高费率自动注入表单
+	function sanitizeFeeRates(raw) {
+		if (!raw || typeof raw !== "object") return null;
+		function cleanRate(v) {
+			if (typeof v !== "number" || !isFinite(v) || v < 1 || v > 10000) return null;
+			return Math.round(v * 10) / 10;
+		}
+		var fast = cleanRate(raw.fastestFee);
+		var half = cleanRate(raw.halfHourFee);
+		var econ = cleanRate(raw.economyFee);
+		if (fast === null || half === null || econ === null) return null;
+		return { fastestFee: fast, halfHourFee: half, economyFee: econ };
+	}
 
 	// 按所选节点适配器查询地址未花费收款记录（统一返回 [{ txid, vout, value, confirmed }]）
 	function fetchUtxosByProvider(nodeKey, addr, testnet, chain) {
@@ -611,7 +705,7 @@
 
 		if (ep.kind === "blockchain") {
 			var bcUrl = base + "/unspent?active=" + encodeURIComponent(addr) + "&limit=250&cors=true";
-			return global.fetch(bcUrl, SAFE_FETCH_GET_OPTS).then(function (r) {
+			return fetchWithTimeout(bcUrl).then(function (r) {
 				return r.text().then(function (txt) {
 					var clean = String(txt || "").trim();
 					// blockchain.info 在地址无 UTXO 时可能返回 500 + "No free outputs to spend"
@@ -624,6 +718,7 @@
 					var data = JSON.parse(clean);
 					var outputs = (data && Array.isArray(data.unspent_outputs)) ? data.unspent_outputs : [];
 					return sanitizeApiUtxos(outputs.map(function (u) {
+						if (!u || typeof u !== "object") return null;
 						return {
 							txid: String(u.tx_hash_big_endian || "").toLowerCase(),
 							vout: Number(u.tx_output_n),
@@ -637,7 +732,7 @@
 
 		if (ep.kind === "blockchair") {
 			var chairUrl = base + "/dashboards/address/" + encodeURIComponent(addr) + "?limit=0,100";
-			return global.fetch(chairUrl, SAFE_FETCH_GET_OPTS).then(function (r) {
+			return fetchWithTimeout(chairUrl).then(function (r) {
 				return r.text().then(function (txt) {
 					var parsed = null;
 					try { parsed = JSON.parse(txt); } catch (e) {}
@@ -652,6 +747,7 @@
 					}
 					var list = (entry && Array.isArray(entry.utxo)) ? entry.utxo : [];
 					return sanitizeApiUtxos(list.map(function (u) {
+						if (!u || typeof u !== "object") return null;
 						return {
 							txid: String(u.transaction_hash || u.txid || "").toLowerCase(),
 							vout: Number(u.index),
@@ -665,13 +761,14 @@
 
 		// 默认 Esplora 协议（mempool.space / blockstream.info / mutinynet.com）
 		var esploraUrl = base + "/address/" + encodeURIComponent(addr) + "/utxo";
-		return global.fetch(esploraUrl, SAFE_FETCH_GET_OPTS).then(function (r) {
+		return fetchWithTimeout(esploraUrl).then(function (r) {
 			if (!r.ok) {
 				return r.text().then(function (txt) { throw new Error(String(txt || "").trim() || ("HTTP " + r.status)); });
 			}
 			return r.json();
 		}).then(function (list) {
 			return sanitizeApiUtxos(Array.isArray(list) ? list.map(function (u) {
+				if (!u || typeof u !== "object") return null;
 				return {
 					txid: String(u.txid || "").toLowerCase(),
 					vout: Number(u.vout),
@@ -682,6 +779,17 @@
 		});
 	}
 
+	function verifyReturnedTxid(returnedTxid, expectedTxid) {
+		var clean = String(returnedTxid || "").trim().toLowerCase();
+		if (!/^[0-9a-f]{64}$/.test(clean)) {
+			return null;
+		}
+		if (expectedTxid && clean !== String(expectedTxid).toLowerCase()) {
+			return false;
+		}
+		return clean;
+	}
+
 	// 按所选节点适配器广播已签名 Raw TX Hex（统一返回 { ok, txid?, error? }）
 	function broadcastByProvider(nodeKey, rawHex, expectedTxid, testnet, chain) {
 		var ep = resolveNodeEndpoints(nodeKey, testnet, chain);
@@ -689,17 +797,20 @@
 
 		if (ep.kind === "blockchain") {
 			var bcPushUrl = base + "/pushtx?cors=true";
-			return global.fetch(bcPushUrl, {
+			return fetchWithTimeout(bcPushUrl, {
 				method: "POST",
-				credentials: "omit",
-				referrerPolicy: "no-referrer",
 				headers: { "Content-Type": "application/x-www-form-urlencoded" },
 				body: "tx=" + encodeURIComponent(rawHex)
 			}).then(function (resp) {
 				return resp.text().then(function (txt) {
 					var clean = String(txt || "").trim();
 					if (resp.ok) {
-						var txid = /^[0-9a-fA-F]{64}$/.test(clean) ? clean.toLowerCase() : (expectedTxid || clean);
+						var verified = verifyReturnedTxid(clean, expectedTxid);
+						if (verified === false) {
+							return { ok: false, error: t("txErrBroadcastTxidMismatch") };
+						}
+						var txid = verified || expectedTxid;
+						if (!txid) return { ok: false, error: t("txErrBroadcastTxidMismatch") };
 						return { ok: true, txid: txid };
 					}
 					return { ok: false, error: clean || ("HTTP " + resp.status) };
@@ -709,10 +820,8 @@
 
 		if (ep.kind === "blockchair") {
 			var chairPushUrl = base + "/push/transaction";
-			return global.fetch(chairPushUrl, {
+			return fetchWithTimeout(chairPushUrl, {
 				method: "POST",
-				credentials: "omit",
-				referrerPolicy: "no-referrer",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ data: rawHex })
 			}).then(function (resp) {
@@ -720,7 +829,11 @@
 					var parsed = null;
 					try { parsed = JSON.parse(txt); } catch (e) {}
 					if (resp.ok && parsed && parsed.data && parsed.data.transaction_hash) {
-						return { ok: true, txid: String(parsed.data.transaction_hash).toLowerCase() };
+						var verified = verifyReturnedTxid(parsed.data.transaction_hash, expectedTxid);
+						if (!verified) {
+							return { ok: false, error: t("txErrBroadcastTxidMismatch") };
+						}
+						return { ok: true, txid: verified };
 					}
 					if (resp.ok && expectedTxid) {
 						return { ok: true, txid: expectedTxid };
@@ -735,20 +848,21 @@
 
 		// 默认 Esplora 协议（mempool.space / blockstream.info / mutinynet.com）
 		var esploraPushUrl = base + "/tx";
-		return global.fetch(esploraPushUrl, {
+		return fetchWithTimeout(esploraPushUrl, {
 			method: "POST",
-			credentials: "omit",
-			referrerPolicy: "no-referrer",
 			headers: { "Content-Type": "text/plain" },
 			body: rawHex
 		}).then(function (resp) {
 			return resp.text().then(function (txt) {
 				var clean = String(txt || "").trim();
-				if (resp.ok && /^[0-9a-fA-F]{64}$/.test(clean)) {
-					return { ok: true, txid: clean.toLowerCase() };
-				}
 				if (resp.ok) {
-					return { ok: true, txid: expectedTxid || clean };
+					var verified = verifyReturnedTxid(clean, expectedTxid);
+					if (verified === false) {
+						return { ok: false, error: t("txErrBroadcastTxidMismatch") };
+					}
+					var txid = verified || expectedTxid;
+					if (!txid) return { ok: false, error: t("txErrBroadcastTxidMismatch") };
+					return { ok: true, txid: txid };
 				}
 				return { ok: false, error: clean || ("HTTP " + resp.status) };
 			});
@@ -791,9 +905,9 @@
 		var feeReq;
 		if (nodeKey === "mempool" || nodeKey === "mutinynet") {
 			var feeEp = resolveNodeEndpoints(nodeKey, reqTestnet, activeChain);
-			feeReq = global.fetch(feeEp.base + "/v1/fees/recommended", SAFE_FETCH_GET_OPTS).then(function (r) {
+			feeReq = fetchWithTimeout(feeEp.base + "/v1/fees/recommended").then(function (r) {
 				return r.ok ? r.json() : null;
-			}).catch(function () { return null; });
+			}).then(sanitizeFeeRates).catch(function () { return null; });
 		} else {
 			feeReq = Promise.resolve(null);
 		}
@@ -818,9 +932,10 @@
 				};
 			}) : [];
 
+			// 自动填充费率严格限制在 [1, 500] sat/vB 区间，防止异常费率接口静默诱导高额手续费
 			if (fees && typeof fees.halfHourFee === "number" && isFinite(fees.halfHourFee)) {
 				var feeRateEl = document.getElementById("txprepfeerate");
-				if (feeRateEl) feeRateEl.value = String(Math.max(1, Math.round(fees.halfHourFee)));
+				if (feeRateEl) feeRateEl.value = String(Math.min(500, Math.max(1, Math.round(fees.halfHourFee))));
 			}
 
 			renderPrepFees();
@@ -989,6 +1104,24 @@
 		feeEl.textContent = (fee >= 0 ? "" : "-") + Math.abs(fee).toLocaleString("en-US") + " sat";
 		feeEl.className = "tx-sum-val" + (fee < 0 ? " is-danger" : "");
 		sizeEl.textContent = "~" + vsize + " vB · " + rate + " sat/vB";
+
+		var prepWarnEl = document.getElementById("txprephighfeewarn");
+		if (prepWarnEl) {
+			var prepFeePct = (totalOut > 0 && fee > 0) ? (fee / totalOut) * 100 : 0;
+			var prepHighFee = (totalIn > 0 && totalOut > 0 && fee > 0) &&
+				(prepFeePct > 5 || rate > 100 || fee > 100000);
+			if (prepHighFee) {
+				prepWarnEl.textContent = t("txPrepWarnHighFee", {
+					fee: fee.toLocaleString("en-US"),
+					pct: Math.round(prepFeePct * 10) / 10,
+					rate: rate
+				});
+				prepWarnEl.style.display = "block";
+			} else {
+				prepWarnEl.textContent = "";
+				prepWarnEl.style.display = "none";
+			}
+		}
 	}
 
 	function handlePrepBuildBill() {
@@ -1088,7 +1221,10 @@
 		}
 
 		try {
-			currentKeyInfo = global.TxSigner.parseWif(raw, isTestnet());
+			// 仅缓存派生公开信息（不将原始私钥字节或 BigInteger 滞留在 UI 闭包内存中）
+			currentKeyInfo = (typeof global.TxSigner.inspectWif === "function")
+				? global.TxSigner.inspectWif(raw, isTestnet())
+				: global.TxSigner.parseWif(raw, isTestnet());
 			infoBox.className = "tx-derived-info valid";
 			infoBox.style.display = "block";
 			var html = "";
@@ -1148,7 +1284,7 @@
 			'<div class="tx-grid-in">' +
 				'<div class="tx-field tx-span-txid">' +
 					'<label class="tx-sublabel" data-tx-i18n="txInputTxid">' + escapeHtml(t("txInputTxid")) + '</label>' +
-					'<input type="text" class="text-input tx-mono-input tx-in-txid" autocomplete="off" spellcheck="false" placeholder="' + escapeHtml(t("txInputTxidPlaceholder")) + '" value="' + escapeHtml(defaults.txid || "") + '">' +
+					'<input type="text" class="text-input tx-mono-input tx-in-txid" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="' + escapeHtml(t("txInputTxidPlaceholder")) + '" value="' + escapeHtml(defaults.txid || "") + '">' +
 				'</div>' +
 				'<div class="tx-field tx-span-vout">' +
 					'<label class="tx-sublabel" data-tx-i18n="txInputVout">' + escapeHtml(t("txInputVout")) + '</label>' +
@@ -1171,10 +1307,12 @@
 		for (var i = 0; i < inputs.length; i++) {
 			inputs[i].addEventListener("input", function () {
 				importedFromAddress = "";
+				importedBillMissingFrom = false;
 				updateSummary();
 			});
 			inputs[i].addEventListener("change", function () {
 				importedFromAddress = "";
+				importedBillMissingFrom = false;
 				updateSummary();
 			});
 		}
@@ -1185,6 +1323,7 @@
 				if (list && list.children.length > 1) {
 					list.removeChild(row);
 					importedFromAddress = "";
+					importedBillMissingFrom = false;
 					refreshRowIndices();
 					updateSummary();
 				}
@@ -1325,6 +1464,7 @@
 		try {
 			var bill = global.TxSigner.parseUnsignedBill(text, isTestnet());
 			importedFromAddress = bill.fromAddress || "";
+			importedBillMissingFrom = !importedFromAddress;
 
 			var inList = document.getElementById("txinputslist");
 			if (inList) {
@@ -1381,6 +1521,7 @@
 
 	function clearImportedBill() {
 		importedFromAddress = "";
+		importedBillMissingFrom = false;
 		var inputEl = document.getElementById("tximportbillinput");
 		if (inputEl) inputEl.value = "";
 		var statusEl = document.getElementById("tximportstatus");
@@ -1423,6 +1564,8 @@
 			html += '<div class="tx-confirm-match ' + (matched ? "ok" : "warn") + '">' +
 				escapeHtml(matched ? t("txConfirmAddrMatch") : t("txConfirmAddrMismatch", { billAddr: importedFromAddress })) +
 			"</div>";
+		} else if (importedBillMissingFrom) {
+			html += '<div class="tx-confirm-match warn">' + escapeHtml(t("txConfirmNoFromWarn")) + "</div>";
 		}
 
 		html += '<div class="tx-confirm-rows">';
@@ -1538,6 +1681,9 @@
 			if (totalIn > 0 && fee < 0) {
 				warnings.push(t("txWarnInsufficient", { diff: Math.abs(fee).toLocaleString("en-US") }));
 			}
+			if (totalIn > 0 && totalOut > 0 && fee === 0) {
+				warnings.push(t("txWarnZeroFee"));
+			}
 			if (hasDust) {
 				warnings.push(t("txWarnDust"));
 			}
@@ -1555,7 +1701,7 @@
 		var isHighFee = (totalIn > 0 && totalOut > 0 && fee > 0) &&
 			(feePctOfOut > 5 || estRate > 100 || fee > 100000);
 
-		var sigKey = totalIn + ":" + totalOut + ":" + fee;
+		var sigKey = totalIn + ":" + totalOut + ":" + fee + ":" + rows.inputs.length + ":" + rows.outputs.length + ":" + estVsize;
 		if (isHighFee) {
 			if (sigKey !== lastHighFeeSig && ackBox) {
 				ackBox.checked = false;
@@ -1711,6 +1857,7 @@
 		loadedFromBrainNotice = false;
 		currentKeyInfo = null;
 		importedFromAddress = "";
+		importedBillMissingFrom = false;
 		highFeeBlocked = false;
 		lastHighFeeSig = "";
 		hideSignedResult();
@@ -1786,14 +1933,17 @@
 		}
 		var showMulti = !test || chain === "testnet3";
 		var extraLinks = [
-			{ el: blockstreamLink, href: test ? API_NODES.blockstream.testnetPush : API_NODES.blockstream.mainnetPush },
-			{ el: blockchainLink, href: test ? API_NODES.blockchain.testnetPush : API_NODES.blockchain.mainnetPush },
-			{ el: blockchairLink, href: test ? API_NODES.blockchair.testnetPush : API_NODES.blockchair.mainnetPush }
+			{ el: blockstreamLink, key: "blockstream" },
+			{ el: blockchainLink, key: "blockchain" },
+			{ el: blockchairLink, key: "blockchair" }
 		];
 		for (var eIdx = 0; eIdx < extraLinks.length; eIdx++) {
 			var item = extraLinks[eIdx];
 			if (!item.el) continue;
-			item.el.setAttribute("href", item.href);
+			if (showMulti) {
+				var epItem = resolveNodeEndpoints(item.key, test, chain);
+				item.el.setAttribute("href", epItem.push);
+			}
 			item.el.style.display = showMulti ? "inline" : "none";
 			if (item.el.previousElementSibling && item.el.previousElementSibling.tagName === "SPAN") {
 				item.el.previousElementSibling.style.display = showMulti ? "inline" : "none";
@@ -2240,6 +2390,10 @@
 		if (global.addEventListener) {
 			global.addEventListener("online", updateEnvNotices);
 			global.addEventListener("offline", updateEnvNotices);
+			global.addEventListener("pagehide", function () {
+				abortInFlightRequests();
+				clearSignForm();
+			});
 		}
 
 		if (global.I18n && typeof global.I18n.onChange === "function") {
@@ -2248,8 +2402,9 @@
 
 		if (global.BrainWallet && typeof global.BrainWallet.onNetworkChange === "function") {
 			global.BrainWallet.onNetworkChange(function (ev) {
-				// 递增 epoch 使任何在途异步网络响应失效，彻底杜绝跨链数据串写
+				// 递增 epoch 并立即中止所有在途网络请求，彻底杜绝跨链数据串写
 				networkEpoch++;
+				abortInFlightRequests();
 
 				// 切换网络或测试链时，彻底重置步骤 ① 与步骤 ③ 的链上查询与待广播数据
 				prepState.address = "";
@@ -2288,6 +2443,11 @@
 				if (brLbl) brLbl.textContent = t("txBroadcastBtn");
 				showPrepError("txpreperror", "");
 				showPrepError("txprepbuilderr", "");
+				var prepWarnEl = document.getElementById("txprephighfeewarn");
+				if (prepWarnEl) {
+					prepWarnEl.textContent = "";
+					prepWarnEl.style.display = "none";
+				}
 
 				var pOutList = document.getElementById("txprepoutlist");
 				if (pOutList) {
@@ -2306,6 +2466,7 @@
 					if (pAddr) pAddr.value = "";
 
 					importedFromAddress = "";
+					importedBillMissingFrom = false;
 					var impIn = document.getElementById("tximportbillinput");
 					if (impIn) impIn.value = "";
 					var impSt = document.getElementById("tximportstatus");
@@ -2328,8 +2489,17 @@
 					lastSignedResult = null;
 					hideSignedResult();
 					clearSignError();
+					// 若私钥来自脑钱包则随网络同步重算；若是手动输入的私钥则立即清空，防止主网私钥在切入水龙头测试网后滞留表单
 					if (loadedFromBrainNotice) {
 						loadFromBrainWallet(true);
+					} else {
+						var wInput = document.getElementById("txwif");
+						var wShow = document.getElementById("txwifshow");
+						if (wInput) {
+							wInput.value = "";
+							wInput.setAttribute("type", "password");
+						}
+						if (wShow) wShow.checked = false;
 					}
 					onWifChanged();
 					refreshRowIndices();

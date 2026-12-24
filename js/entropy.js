@@ -323,13 +323,19 @@
 
 		var hasSpace = false;
 		var spaceCount = 0;
-		var groupCounts = {};
-		var uniqueMap = {};
+		var groupCounts = Object.create(null);
+		var uniqueMap = Object.create(null);
 		var uniqueChars = 0;
 		var i, cp;
 
-		for (i = 0; i < length; i++) {
-			cp = codePoints[i];
+		// 对超长输入截断模式分析窗口（仍保留真实字符数与 UTF-8 字节数），防止 O(N^2) 卡死浏览器
+		var MAX_ANALYZE_LEN = 512;
+		var sampleCodePoints = length > MAX_ANALYZE_LEN ? codePoints.slice(0, MAX_ANALYZE_LEN) : codePoints;
+		var sampleLen = sampleCodePoints.length;
+		var sampleStr = length > MAX_ANALYZE_LEN ? str.slice(0, MAX_ANALYZE_LEN * 2) : str;
+
+		for (i = 0; i < sampleLen; i++) {
+			cp = sampleCodePoints[i];
 			if (!uniqueMap[cp]) {
 				uniqueMap[cp] = true;
 				uniqueChars++;
@@ -362,7 +368,7 @@
 		if (groupCounts.ascii && asciiPool === 0) asciiPool = 32;
 
 		// Multinomial exact pool capacity: log2(L! / prod(n_k!)) + sum(n_k * log2(N_k))
-		var rawPoolBits = log2Factorial(length);
+		var rawPoolBits = log2Factorial(sampleLen);
 		var scriptKeys = Object.keys(groupCounts);
 		for (i = 0; i < scriptKeys.length; i++) {
 			var sk = scriptKeys[i];
@@ -374,19 +380,19 @@
 			}
 		}
 
-		var effectivePoolSize = Math.max(1, Math.round(Math.pow(2, rawPoolBits / length)));
+		var effectivePoolSize = Math.max(1, Math.round(Math.pow(2, rawPoolBits / sampleLen)));
 
 		// Per-position weights for redundancy / sequence discounting
 		var weights = [];
-		for (i = 0; i < length; i++) weights.push(1.0);
+		for (i = 0; i < sampleLen; i++) weights.push(1.0);
 
 		var hasRepetition = false;
 		var hasSequence = false;
 
 		// 1. Consecutive identical characters
 		var runLen = 1;
-		for (i = 1; i < length; i++) {
-			if (codePoints[i] === codePoints[i - 1]) {
+		for (i = 1; i < sampleLen; i++) {
+			if (sampleCodePoints[i] === sampleCodePoints[i - 1]) {
 				runLen++;
 				if (weights[i] > 0.15) weights[i] = 0.15;
 				if (runLen >= 3) hasRepetition = true;
@@ -396,16 +402,16 @@
 		}
 
 		// 2. Periodic repetition (e.g., "abcabcabc", "passpasspass")
-		var maxPeriod = Math.floor(length / 2);
+		var maxPeriod = Math.min(Math.floor(sampleLen / 2), 64);
 		for (var p = 1; p <= maxPeriod; p++) {
 			var matches = 0;
-			var total = length - p;
-			for (i = p; i < length; i++) {
-				if (codePoints[i] === codePoints[i - p]) matches++;
+			var total = sampleLen - p;
+			for (i = p; i < sampleLen; i++) {
+				if (sampleCodePoints[i] === sampleCodePoints[i - p]) matches++;
 			}
 			if (total >= 3 && matches / total >= 0.8) {
-				for (i = p; i < length; i++) {
-					if (codePoints[i] === codePoints[i - p] && weights[i] > 0.15) {
+				for (i = p; i < sampleLen; i++) {
+					if (sampleCodePoints[i] === sampleCodePoints[i - p] && weights[i] > 0.15) {
 						weights[i] = 0.15;
 					}
 				}
@@ -415,10 +421,10 @@
 		}
 
 		// 3. Repeated 3-codepoint chunks (non-overlapping)
-		if (length >= 6) {
-			var seenTri = {};
-			for (i = 0; i <= length - 3; i++) {
-				var triKey = codePoints[i] + "," + codePoints[i + 1] + "," + codePoints[i + 2];
+		if (sampleLen >= 6) {
+			var seenTri = Object.create(null);
+			for (i = 0; i <= sampleLen - 3; i++) {
+				var triKey = sampleCodePoints[i] + "," + sampleCodePoints[i + 1] + "," + sampleCodePoints[i + 2];
 				if (Object.prototype.hasOwnProperty.call(seenTri, triKey) && i - seenTri[triKey] >= 3) {
 					for (var m = i; m < i + 3; m++) {
 						if (weights[m] > 0.35) weights[m] = 0.35;
@@ -433,9 +439,9 @@
 		// 4. Ascending / descending code point sequences (length >= 3)
 		var seqRun = 1;
 		var prevDiff = 0;
-		for (i = 1; i < length; i++) {
-			var curr = isAsciiAlnum(codePoints[i]) ? normalizeAsciiChar(codePoints[i]) : codePoints[i];
-			var prev = isAsciiAlnum(codePoints[i - 1]) ? normalizeAsciiChar(codePoints[i - 1]) : codePoints[i - 1];
+		for (i = 1; i < sampleLen; i++) {
+			var curr = isAsciiAlnum(sampleCodePoints[i]) ? normalizeAsciiChar(sampleCodePoints[i]) : sampleCodePoints[i];
+			var prev = isAsciiAlnum(sampleCodePoints[i - 1]) ? normalizeAsciiChar(sampleCodePoints[i - 1]) : sampleCodePoints[i - 1];
 			var diff = curr - prev;
 			if ((diff === 1 || diff === -1) && (seqRun === 1 || diff === prevDiff)) {
 				seqRun++;
@@ -451,18 +457,18 @@
 		}
 
 		// 5. Keyboard walks (ASCII only strings or ASCII positions)
-		if (length === str.length && detectKeyboardWalks(str, weights)) {
+		if (sampleLen === sampleStr.length && detectKeyboardWalks(sampleStr, weights)) {
 			hasSequence = true;
 		}
 
 		var effectiveLen = 0;
-		for (i = 0; i < length; i++) effectiveLen += weights[i];
-		var lenFactor = effectiveLen / length;
+		for (i = 0; i < sampleLen; i++) effectiveLen += weights[i];
+		var lenFactor = effectiveLen / sampleLen;
 
 		// 6. Low unique-character diversity adjustment
 		var diversityFactor = 1.0;
-		if (length >= 4 && effectivePoolSize > 1) {
-			var expectedUnique = effectivePoolSize * (1 - Math.pow((effectivePoolSize - 1) / effectivePoolSize, length));
+		if (sampleLen >= 4 && effectivePoolSize > 1) {
+			var expectedUnique = effectivePoolSize * (1 - Math.pow((effectivePoolSize - 1) / effectivePoolSize, sampleLen));
 			if (uniqueChars < 0.75 * expectedUnique) {
 				diversityFactor = Math.max(0.25, uniqueChars / (0.75 * expectedUnique));
 				if (diversityFactor < 0.85) hasRepetition = true;
@@ -474,7 +480,7 @@
 		// 7. Pure lowercase + spaces natural-language phrase discount
 		var isSimplePhrase = false;
 		if (
-			length >= 10 &&
+			sampleLen >= 10 &&
 			pools.lower &&
 			!pools.upper &&
 			!pools.digit &&
@@ -487,13 +493,13 @@
 		}
 
 		// 8. Common brain-wallet / dictionary pattern check
-		var commonCheck = detectCommonPatterns(str);
+		var commonCheck = detectCommonPatterns(sampleStr);
 		var hasCommonPattern = commonCheck.matched;
 		if (hasCommonPattern) {
 			if (commonCheck.severe) {
 				estimatedBits = Math.min(estimatedBits * 0.25, 22);
 			} else {
-				var frac = commonCheck.matchedChars / length;
+				var frac = commonCheck.matchedChars / sampleLen;
 				estimatedBits *= Math.max(0.35, 1 - frac * 0.65);
 			}
 		}

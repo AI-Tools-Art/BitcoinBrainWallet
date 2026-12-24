@@ -126,20 +126,46 @@
 		throw createError("SCRIPT_DATA_TOO_LARGE");
 	}
 
-	// 纯字符串精确解析 BTC / sat 金额为整数聪（避免浮点误差）
+	function wipeBytes(arr) {
+		if (!arr || !arr.length) return;
+		for (var i = 0; i < arr.length; i++) {
+			arr[i] = 0;
+		}
+	}
+
+	function parseStrictUint(val, maxVal) {
+		if (typeof val === "boolean" || val === null || val === undefined) return null;
+		if (typeof val === "string") {
+			var s = val.trim();
+			if (!/^\d+$/.test(s)) return null;
+			var nStr = Number(s);
+			if (!isFinite(nStr) || Math.floor(nStr) !== nStr || nStr < 0 || nStr > maxVal) return null;
+			return nStr;
+		}
+		if (typeof val === "number") {
+			if (!isFinite(val) || Math.floor(val) !== val || val < 0 || val > maxVal) return null;
+			return val;
+		}
+		return null;
+	}
+
+	// 纯字符串精确解析 BTC / sat 金额为整数聪（避免浮点误差，并严格杜绝欧洲小数逗号被误删放大 100x/1000x）
 	function parseAmountToSats(input, unit) {
-		if (input === null || input === undefined) return null;
-		var str = String(input).trim().replace(/,/g, "");
+		if (input === null || input === undefined || typeof input === "boolean") return null;
+		var str = String(input).trim();
 		if (!str) return null;
 
 		if (unit === "sat") {
+			if (/^[1-9]\d{0,2}(,\d{3})+$/.test(str)) {
+				str = str.replace(/,/g, "");
+			}
 			if (!/^\d+$/.test(str)) return null;
 			var satVal = parseInt(str, 10);
 			if (!isFinite(satVal) || satVal < 0 || satVal > MAX_SATOSHIS) return null;
 			return satVal;
 		}
 
-		// 默认按 BTC 解析（最多 8 位小数）
+		// 默认按 BTC 解析（最多 8 位小数，严禁逗号以防 "0,01" 被误解为 "1 BTC"）
 		if (!/^\d+(\.\d{1,8})?$/.test(str)) return null;
 		var parts = str.split(".");
 		var wholeStr = parts[0];
@@ -170,6 +196,10 @@
 		var clean = String(wifStr || "").trim();
 		if (!clean) {
 			throw createError("WIF_EMPTY");
+		}
+		// 合法 WIF 固定为 51 或 52 位 Base58，前置长度上限防止超长字符串触发 Base58 O(N^3) 卡死
+		if (clean.length < 50 || clean.length > 54) {
+			throw createError("WIF_INVALID");
 		}
 		var bytes;
 		try {
@@ -246,11 +276,30 @@
 		};
 	}
 
+	// 仅返回 WIF 派生的公开信息（不保留原始私钥字节/大整数，供 UI 长期持有）
+	function inspectWif(wifStr, isTestnet) {
+		var full = parseWif(wifStr, isTestnet);
+		try {
+			return {
+				compressed: full.compressed,
+				p2pkhAddress: full.p2pkhAddress,
+				p2wpkhAddress: full.p2wpkhAddress
+			};
+		} finally {
+			wipeBytes(full.privBytes);
+			full.privBigInt = null;
+			full.wif = "";
+		}
+	}
+
 	// 将任意标准比特币地址解码为 scriptPubKey
 	function addressToScriptPubKey(address, isTestnet) {
 		var clean = String(address || "").trim();
 		if (!clean) {
 			throw createError("ADDRESS_EMPTY");
+		}
+		if (clean.length > 90) {
+			throw createError("ADDRESS_INVALID", clean.slice(0, 32) + "...");
 		}
 
 		// 1. 尝试 Bech32 / Bech32m (bc1q / bc1p / tb1q / tb1p)
@@ -287,7 +336,10 @@
 			};
 		}
 
-		// 2. 尝试 Base58Check (P2PKH / P2SH)
+		// 2. 尝试 Base58Check (P2PKH / P2SH)，长度上限 40 防止超长输入触发 Base58 BigInteger 拒绝服务
+		if (clean.length < 25 || clean.length > 40) {
+			throw createError("ADDRESS_INVALID", clean);
+		}
 		var b58;
 		try {
 			b58 = Bitcoin.Base58.decode(clean);
@@ -356,6 +408,9 @@
 
 	// RFC 6979 (SHA-256) 确定性 ECDSA 签名 + BIP62/BIP146 Low-S + 自校验
 	function signRfc6979(hashBytes, keyInfo) {
+		if (!hashBytes || hashBytes.length !== 32) {
+			throw createError("SIGN_INVALID_HASH");
+		}
 		var d = keyInfo.privBigInt;
 		var xOctets = pad32(keyInfo.privBytes);
 		var e = BigInteger.fromByteArrayUnsigned(hashBytes);
@@ -369,41 +424,51 @@
 			K.push(0x00);
 		}
 
-		K = hmacSha256(K, V.concat([0x00]).concat(xOctets).concat(h1Octets));
-		V = hmacSha256(K, V);
-		K = hmacSha256(K, V.concat([0x01]).concat(xOctets).concat(h1Octets));
-		V = hmacSha256(K, V);
-
-		var G = ecparams.getG();
-		for (var attempt = 0; attempt < 256; attempt++) {
+		try {
+			K = hmacSha256(K, V.concat([0x00]).concat(xOctets).concat(h1Octets));
 			V = hmacSha256(K, V);
-			var k = BigInteger.fromByteArrayUnsigned(V);
-			if (k.compareTo(BigInteger.ONE) >= 0 && k.compareTo(CURVE_N) < 0) {
-				var Q = G.multiply(k);
-				var r = Q.getX().toBigInteger().mod(CURVE_N);
-				if (r.compareTo(BigInteger.ZERO) > 0) {
-					var s = k.modInverse(CURVE_N).multiply(e.add(d.multiply(r))).mod(CURVE_N);
-					if (s.compareTo(BigInteger.ZERO) > 0) {
-						// BIP62 / BIP146 Low-S
-						if (s.compareTo(HALF_N) > 0) {
-							s = CURVE_N.subtract(s);
+			K = hmacSha256(K, V.concat([0x01]).concat(xOctets).concat(h1Octets));
+			V = hmacSha256(K, V);
+
+			var G = ecparams.getG();
+			for (var attempt = 0; attempt < 256; attempt++) {
+				V = hmacSha256(K, V);
+				var k = BigInteger.fromByteArrayUnsigned(V);
+				if (k.compareTo(BigInteger.ONE) >= 0 && k.compareTo(CURVE_N) < 0) {
+					var Q = G.multiply(k);
+					var r = Q.getX().toBigInteger().mod(CURVE_N);
+					if (r.compareTo(BigInteger.ZERO) > 0) {
+						var s = k.modInverse(CURVE_N).multiply(e.add(d.multiply(r))).mod(CURVE_N);
+						if (s.compareTo(BigInteger.ZERO) > 0) {
+							// BIP62 / BIP146 Low-S
+							if (s.compareTo(HALF_N) > 0) {
+								s = CURVE_N.subtract(s);
+							}
+							if (s.compareTo(BigInteger.ONE) < 0 || s.compareTo(HALF_N) > 0) {
+								throw createError("SIGN_VERIFY_FAILED");
+							}
+							// 签名自校验，防止任何异常结果被广播
+							if (!Bitcoin.ECDSA.verifyRaw(e, r, s, keyInfo.pubPoint)) {
+								throw createError("SIGN_VERIFY_FAILED");
+							}
+							return {
+								r: r,
+								s: s,
+								der: encodeStrictDer(r, s)
+							};
 						}
-						// 签名自校验，防止任何异常结果被广播
-						if (!Bitcoin.ECDSA.verifyRaw(e, r, s, keyInfo.pubPoint)) {
-							throw createError("SIGN_VERIFY_FAILED");
-						}
-						return {
-							r: r,
-							s: s,
-							der: encodeStrictDer(r, s)
-						};
 					}
 				}
+				K = hmacSha256(K, V.concat([0x00]));
+				V = hmacSha256(K, V);
 			}
-			K = hmacSha256(K, V.concat([0x00]));
-			V = hmacSha256(K, V);
+			throw createError("SIGN_NONCE_EXHAUSTED");
+		} finally {
+			wipeBytes(xOctets);
+			wipeBytes(h1Octets);
+			wipeBytes(K);
+			wipeBytes(V);
 		}
-		throw createError("SIGN_NONCE_EXHAUSTED");
 	}
 
 	function buildP2PKHScript(pubKeyHash) {
@@ -521,199 +586,225 @@
 	function signTransaction(params) {
 		var isTestnet = !!params.isTestnet;
 		var keyInfo = parseWif(params.wif, isTestnet);
-		var version = (typeof params.version === "number" && params.version >= 1) ? (params.version >>> 0) : DEFAULT_VERSION;
-		var locktime = (typeof params.locktime === "number" && params.locktime >= 0) ? (params.locktime >>> 0) : 0;
-		var defaultSeq = (params.rbf === false) ? SEQ_FINAL : SEQ_RBF;
+		try {
+			var version = (typeof params.version === "number" && params.version >= 1) ? (params.version >>> 0) : DEFAULT_VERSION;
+			var locktime = (typeof params.locktime === "number" && params.locktime >= 0) ? (params.locktime >>> 0) : 0;
+			var defaultSeq = (params.rbf === false) ? SEQ_FINAL : SEQ_RBF;
 
-		if (!params.inputs || !params.inputs.length) {
-			throw createError("NO_INPUTS");
-		}
-		if (!params.outputs || !params.outputs.length) {
-			throw createError("NO_OUTPUTS");
-		}
-
-		var normInputs = [];
-		var seenOutpoints = {};
-		var totalInputSats = 0;
-		var hasSegWitInput = false;
-
-		for (var i = 0; i < params.inputs.length; i++) {
-			var rawIn = params.inputs[i];
-			var txidClean = String(rawIn.txid || "").trim().toLowerCase();
-			if (!/^[0-9a-f]{64}$/.test(txidClean)) {
-				throw createError("INVALID_TXID", String(i + 1));
+			if (!params.inputs || !params.inputs.length) {
+				throw createError("NO_INPUTS");
 			}
-			var voutNum = Number(rawIn.vout);
-			if (rawIn.vout === "" || rawIn.vout === null || rawIn.vout === undefined || !isFinite(voutNum) || Math.floor(voutNum) !== voutNum || voutNum < 0 || voutNum > 0xffffffff) {
-				throw createError("INVALID_VOUT", String(i + 1));
-			}
-			var outpointKey = txidClean + ":" + voutNum;
-			if (seenOutpoints[outpointKey]) {
-				throw createError("DUPLICATE_OUTPOINT", String(i + 1));
-			}
-			seenOutpoints[outpointKey] = true;
-
-			var valueSats = Number(rawIn.valueSats);
-			if (!isFinite(valueSats) || Math.floor(valueSats) !== valueSats || valueSats <= 0 || valueSats > MAX_SATOSHIS) {
-				throw createError("INVALID_INPUT_AMOUNT", String(i + 1));
+			if (!params.outputs || !params.outputs.length) {
+				throw createError("NO_OUTPUTS");
 			}
 
-			var scriptType = String(rawIn.scriptType || (keyInfo.compressed ? "p2wpkh" : "p2pkh")).toLowerCase();
-			if (scriptType !== "p2wpkh" && scriptType !== "p2pkh") {
-				throw createError("INVALID_SCRIPT_TYPE", String(i + 1));
+			var normInputs = [];
+			var seenOutpoints = Object.create(null);
+			var totalInputSats = 0;
+			var hasSegWitInput = false;
+
+			for (var i = 0; i < params.inputs.length; i++) {
+				var rawIn = params.inputs[i];
+				var txidClean = String(rawIn.txid || "").trim().toLowerCase();
+				if (!/^[0-9a-f]{64}$/.test(txidClean)) {
+					throw createError("INVALID_TXID", String(i + 1));
+				}
+				var voutNum = parseStrictUint(rawIn.vout, 0xffffffff);
+				if (voutNum === null) {
+					throw createError("INVALID_VOUT", String(i + 1));
+				}
+				var outpointKey = txidClean + ":" + voutNum;
+				if (seenOutpoints[outpointKey]) {
+					throw createError("DUPLICATE_OUTPOINT", String(i + 1));
+				}
+				seenOutpoints[outpointKey] = true;
+
+				var valueSats = parseStrictUint(rawIn.valueSats, MAX_SATOSHIS);
+				if (valueSats === null || valueSats <= 0) {
+					throw createError("INVALID_INPUT_AMOUNT", String(i + 1));
+				}
+
+				var scriptType = String(rawIn.scriptType || (keyInfo.compressed ? "p2wpkh" : "p2pkh")).toLowerCase();
+				if (scriptType !== "p2wpkh" && scriptType !== "p2pkh") {
+					throw createError("INVALID_SCRIPT_TYPE", String(i + 1));
+				}
+				if (scriptType === "p2wpkh" && !keyInfo.compressed) {
+					throw createError("SEGWIT_REQUIRES_COMPRESSED");
+				}
+				if (scriptType === "p2wpkh") {
+					hasSegWitInput = true;
+				}
+
+				totalInputSats += valueSats;
+				if (totalInputSats > MAX_SATOSHIS) {
+					throw createError("AMOUNT_OVERFLOW");
+				}
+
+				normInputs.push({
+					txid: txidClean,
+					txidLe: reverseBytes(hexToBytes(txidClean)),
+					vout: voutNum >>> 0,
+					valueSats: valueSats,
+					scriptType: scriptType,
+					sequence: (typeof rawIn.sequence === "number") ? (rawIn.sequence >>> 0) : defaultSeq,
+					scriptSig: [],
+					witness: []
+				});
 			}
-			if (scriptType === "p2wpkh" && !keyInfo.compressed) {
-				throw createError("SEGWIT_REQUIRES_COMPRESSED");
+
+			var normOutputs = [];
+			var totalOutputSats = 0;
+
+			for (var j = 0; j < params.outputs.length; j++) {
+				var rawOut = params.outputs[j];
+				var decodedAddr = addressToScriptPubKey(rawOut.address, isTestnet);
+				var outSats = parseStrictUint(rawOut.valueSats, MAX_SATOSHIS);
+				if (outSats === null || outSats <= 0) {
+					throw createError("INVALID_OUTPUT_AMOUNT", String(j + 1));
+				}
+				totalOutputSats += outSats;
+				if (totalOutputSats > MAX_SATOSHIS) {
+					throw createError("AMOUNT_OVERFLOW");
+				}
+				normOutputs.push({
+					address: String(rawOut.address).trim(),
+					type: decodedAddr.type,
+					scriptPubKey: decodedAddr.scriptPubKey,
+					dustLimit: decodedAddr.dustLimit,
+					valueSats: outSats
+				});
 			}
-			if (scriptType === "p2wpkh") {
-				hasSegWitInput = true;
+
+			if (totalOutputSats > totalInputSats) {
+				throw createError("INSUFFICIENT_FUNDS");
 			}
 
-			totalInputSats += valueSats;
-			if (totalInputSats > MAX_SATOSHIS) {
-				throw createError("AMOUNT_OVERFLOW");
-			}
+			var feeSats = totalInputSats - totalOutputSats;
+			var prevP2pkhScript = buildP2PKHScript(keyInfo.pubKeyHash);
+			var bip143Prehashes = hasSegWitInput ? computeBip143Prehashes(normInputs, normOutputs) : null;
 
-			normInputs.push({
-				txid: txidClean,
-				txidLe: reverseBytes(hexToBytes(txidClean)),
-				vout: voutNum >>> 0,
-				valueSats: valueSats,
-				scriptType: scriptType,
-				sequence: (typeof rawIn.sequence === "number") ? (rawIn.sequence >>> 0) : defaultSeq,
-				scriptSig: [],
-				witness: []
-			});
-		}
-
-		var normOutputs = [];
-		var totalOutputSats = 0;
-
-		for (var j = 0; j < params.outputs.length; j++) {
-			var rawOut = params.outputs[j];
-			var decodedAddr = addressToScriptPubKey(rawOut.address, isTestnet);
-			var outSats = Number(rawOut.valueSats);
-			if (!isFinite(outSats) || Math.floor(outSats) !== outSats || outSats <= 0 || outSats > MAX_SATOSHIS) {
-				throw createError("INVALID_OUTPUT_AMOUNT", String(j + 1));
-			}
-			totalOutputSats += outSats;
-			if (totalOutputSats > MAX_SATOSHIS) {
-				throw createError("AMOUNT_OVERFLOW");
-			}
-			normOutputs.push({
-				address: String(rawOut.address).trim(),
-				type: decodedAddr.type,
-				scriptPubKey: decodedAddr.scriptPubKey,
-				dustLimit: decodedAddr.dustLimit,
-				valueSats: outSats
-			});
-		}
-
-		if (totalOutputSats > totalInputSats) {
-			throw createError("INSUFFICIENT_FUNDS");
-		}
-
-		var feeSats = totalInputSats - totalOutputSats;
-		var prevP2pkhScript = buildP2PKHScript(keyInfo.pubKeyHash);
-		var bip143Prehashes = hasSegWitInput ? computeBip143Prehashes(normInputs, normOutputs) : null;
-
-		for (var k = 0; k < normInputs.length; k++) {
-			var inp = normInputs[k];
-			if (inp.scriptType === "p2wpkh") {
-				var segHash = computeSegWitV0Sighash(version, bip143Prehashes, inp, keyInfo.pubKeyHash, locktime);
-				var segSig = signRfc6979(segHash, keyInfo);
-				var segSigWithHashType = segSig.der.concat([SIGHASH_ALL]);
-				inp.scriptSig = [];
-				inp.witness = [segSigWithHashType, keyInfo.pubKeyBytes.slice(0)];
-			} else {
-				var legHash = computeLegacySighash(version, normInputs, normOutputs, k, prevP2pkhScript, locktime);
-				var legSig = signRfc6979(legHash, keyInfo);
-				var legSigWithHashType = legSig.der.concat([SIGHASH_ALL]);
-				inp.scriptSig = pushData(legSigWithHashType).concat(pushData(keyInfo.pubKeyBytes));
-				inp.witness = [];
-			}
-		}
-
-		// 1. 序列化不含 witness 的基础交易（用于计算 TXID 及纯 Legacy 广播字节）
-		var baseBytes = writeUint32LE(version).concat(writeVarInt(normInputs.length));
-		for (var m = 0; m < normInputs.length; m++) {
-			var mi = normInputs[m];
-			baseBytes = baseBytes
-				.concat(mi.txidLe)
-				.concat(writeUint32LE(mi.vout))
-				.concat(writeVarInt(mi.scriptSig.length))
-				.concat(mi.scriptSig)
-				.concat(writeUint32LE(mi.sequence));
-		}
-		baseBytes = baseBytes.concat(writeVarInt(normOutputs.length));
-		for (var o = 0; o < normOutputs.length; o++) {
-			baseBytes = baseBytes.concat(serializeOutput(normOutputs[o].valueSats, normOutputs[o].scriptPubKey));
-		}
-		baseBytes = baseBytes.concat(writeUint32LE(locktime));
-
-		var txid = bytesToHex(reverseBytes(dsha256(baseBytes)));
-		var rawBytes;
-		var wtxid;
-
-		if (hasSegWitInput) {
-			rawBytes = writeUint32LE(version)
-				.concat([0x00, 0x01]) // BIP141 marker + flag
-				.concat(writeVarInt(normInputs.length));
-			for (var sIdx = 0; sIdx < normInputs.length; sIdx++) {
-				var si = normInputs[sIdx];
-				rawBytes = rawBytes
-					.concat(si.txidLe)
-					.concat(writeUint32LE(si.vout))
-					.concat(writeVarInt(si.scriptSig.length))
-					.concat(si.scriptSig)
-					.concat(writeUint32LE(si.sequence));
-			}
-			rawBytes = rawBytes.concat(writeVarInt(normOutputs.length));
-			for (var oIdx = 0; oIdx < normOutputs.length; oIdx++) {
-				rawBytes = rawBytes.concat(serializeOutput(normOutputs[oIdx].valueSats, normOutputs[oIdx].scriptPubKey));
-			}
-			for (var wIdx = 0; wIdx < normInputs.length; wIdx++) {
-				var wit = normInputs[wIdx].witness;
-				rawBytes = rawBytes.concat(writeVarInt(wit.length));
-				for (var wi = 0; wi < wit.length; wi++) {
-					rawBytes = rawBytes.concat(writeVarInt(wit[wi].length)).concat(wit[wi]);
+			for (var k = 0; k < normInputs.length; k++) {
+				var inp = normInputs[k];
+				if (inp.scriptType === "p2wpkh") {
+					var segHash = computeSegWitV0Sighash(version, bip143Prehashes, inp, keyInfo.pubKeyHash, locktime);
+					var segSig = signRfc6979(segHash, keyInfo);
+					var segSigWithHashType = segSig.der.concat([SIGHASH_ALL]);
+					inp.scriptSig = [];
+					inp.witness = [segSigWithHashType, keyInfo.pubKeyBytes.slice(0)];
+				} else {
+					var legHash = computeLegacySighash(version, normInputs, normOutputs, k, prevP2pkhScript, locktime);
+					var legSig = signRfc6979(legHash, keyInfo);
+					var legSigWithHashType = legSig.der.concat([SIGHASH_ALL]);
+					inp.scriptSig = pushData(legSigWithHashType).concat(pushData(keyInfo.pubKeyBytes));
+					inp.witness = [];
 				}
 			}
-			rawBytes = rawBytes.concat(writeUint32LE(locktime));
-			wtxid = bytesToHex(reverseBytes(dsha256(rawBytes)));
-		} else {
-			rawBytes = baseBytes;
-			wtxid = txid;
+
+			// 1. 序列化不含 witness 的基础交易（用于计算 TXID 及纯 Legacy 广播字节）
+			var baseBytes = writeUint32LE(version).concat(writeVarInt(normInputs.length));
+			for (var m = 0; m < normInputs.length; m++) {
+				var mi = normInputs[m];
+				baseBytes = baseBytes
+					.concat(mi.txidLe)
+					.concat(writeUint32LE(mi.vout))
+					.concat(writeVarInt(mi.scriptSig.length))
+					.concat(mi.scriptSig)
+					.concat(writeUint32LE(mi.sequence));
+			}
+			baseBytes = baseBytes.concat(writeVarInt(normOutputs.length));
+			for (var o = 0; o < normOutputs.length; o++) {
+				baseBytes = baseBytes.concat(serializeOutput(normOutputs[o].valueSats, normOutputs[o].scriptPubKey));
+			}
+			baseBytes = baseBytes.concat(writeUint32LE(locktime));
+
+			var txid = bytesToHex(reverseBytes(dsha256(baseBytes)));
+			var rawBytes;
+			var wtxid;
+
+			if (hasSegWitInput) {
+				rawBytes = writeUint32LE(version)
+					.concat([0x00, 0x01]) // BIP141 marker + flag
+					.concat(writeVarInt(normInputs.length));
+				for (var sIdx = 0; sIdx < normInputs.length; sIdx++) {
+					var si = normInputs[sIdx];
+					rawBytes = rawBytes
+						.concat(si.txidLe)
+						.concat(writeUint32LE(si.vout))
+						.concat(writeVarInt(si.scriptSig.length))
+						.concat(si.scriptSig)
+						.concat(writeUint32LE(si.sequence));
+				}
+				rawBytes = rawBytes.concat(writeVarInt(normOutputs.length));
+				for (var oIdx = 0; oIdx < normOutputs.length; oIdx++) {
+					rawBytes = rawBytes.concat(serializeOutput(normOutputs[oIdx].valueSats, normOutputs[oIdx].scriptPubKey));
+				}
+				for (var wIdx = 0; wIdx < normInputs.length; wIdx++) {
+					var wit = normInputs[wIdx].witness;
+					rawBytes = rawBytes.concat(writeVarInt(wit.length));
+					for (var wi = 0; wi < wit.length; wi++) {
+						rawBytes = rawBytes.concat(writeVarInt(wit[wi].length)).concat(wit[wi]);
+					}
+				}
+				rawBytes = rawBytes.concat(writeUint32LE(locktime));
+				wtxid = bytesToHex(reverseBytes(dsha256(rawBytes)));
+			} else {
+				rawBytes = baseBytes;
+				wtxid = txid;
+			}
+
+			var rawHex = bytesToHex(rawBytes);
+
+			// 签后序列化往返自校验：确保每笔输出地址与金额均精确无误写入最终字节流
+			var roundTrip = inspectRawTx(rawHex, isTestnet);
+			if (
+				roundTrip.txid !== txid ||
+				roundTrip.inputCount !== normInputs.length ||
+				roundTrip.outputCount !== normOutputs.length ||
+				roundTrip.totalOutputSats !== totalOutputSats
+			) {
+				throw createError("SIGN_VERIFY_FAILED");
+			}
+			for (var rIdx = 0; rIdx < normOutputs.length; rIdx++) {
+				var rtOut = roundTrip.outputs[rIdx];
+				var expOut = normOutputs[rIdx];
+				if (rtOut.valueSats !== expOut.valueSats || rtOut.address.toLowerCase() !== expOut.address.toLowerCase()) {
+					throw createError("SIGN_VERIFY_FAILED");
+				}
+			}
+
+			var size = rawBytes.length;
+			var baseSize = baseBytes.length;
+			var weight = baseSize * 3 + size;
+			var vsize = Math.ceil(weight / 4);
+			var feeRate = vsize > 0 ? Math.round((feeSats / vsize) * 100) / 100 : 0;
+
+			return {
+				rawHex: rawHex,
+				txid: txid,
+				wtxid: wtxid,
+				isSegWit: hasSegWitInput,
+				version: version,
+				locktime: locktime,
+				size: size,
+				baseSize: baseSize,
+				weight: weight,
+				vsize: vsize,
+				totalInputSats: totalInputSats,
+				totalOutputSats: totalOutputSats,
+				feeSats: feeSats,
+				feeRate: feeRate,
+				keyInfo: {
+					compressed: keyInfo.compressed,
+					p2pkhAddress: keyInfo.p2pkhAddress,
+					p2wpkhAddress: keyInfo.p2wpkhAddress
+				},
+				outputs: normOutputs
+			};
+		} finally {
+			wipeBytes(keyInfo.privBytes);
+			keyInfo.privBigInt = null;
+			keyInfo.wif = "";
 		}
-
-		var size = rawBytes.length;
-		var baseSize = baseBytes.length;
-		var weight = baseSize * 3 + size;
-		var vsize = Math.ceil(weight / 4);
-		var feeRate = vsize > 0 ? Math.round((feeSats / vsize) * 100) / 100 : 0;
-
-		return {
-			rawHex: bytesToHex(rawBytes),
-			txid: txid,
-			wtxid: wtxid,
-			isSegWit: hasSegWitInput,
-			version: version,
-			locktime: locktime,
-			size: size,
-			baseSize: baseSize,
-			weight: weight,
-			vsize: vsize,
-			totalInputSats: totalInputSats,
-			totalOutputSats: totalOutputSats,
-			feeSats: feeSats,
-			feeRate: feeRate,
-			keyInfo: {
-				compressed: keyInfo.compressed,
-				p2pkhAddress: keyInfo.p2pkhAddress,
-				p2wpkhAddress: keyInfo.p2wpkhAddress
-			},
-			outputs: normOutputs
-		};
 	}
 
 	// 将 scriptPubKey 反解为当前目标网络的地址与类型（用于广播前二次核对收款去向）
@@ -770,6 +861,9 @@
 
 	// 离线解析任意原始交易 Hex（用于广播前二次核对 TXID / 输入输出数量 / 各收款地址与金额 / 体积）
 	function inspectRawTx(rawHex, isTestnet) {
+		if (typeof rawHex !== "string" || rawHex.length > 800000) {
+			throw createError("RAW_TX_INVALID");
+		}
 		var bytes = hexToBytes(rawHex);
 		if (!bytes || bytes.length < 10) {
 			throw createError("RAW_TX_INVALID");
@@ -801,10 +895,17 @@
 				ensure(2);
 				var v16 = bytes[pos] | (bytes[pos + 1] << 8);
 				pos += 2;
+				if (v16 < 0xfd) throw createError("RAW_TX_INVALID");
 				return v16;
 			}
-			if (first === 0xfe) return readUint32LE();
-			return readUint64LE();
+			if (first === 0xfe) {
+				var v32 = readUint32LE();
+				if (v32 <= 0xffff) throw createError("RAW_TX_INVALID");
+				return v32;
+			}
+			var v64 = readUint64LE();
+			if (v64 <= 0xffffffff) throw createError("RAW_TX_INVALID");
+			return v64;
 		}
 
 		var version = readUint32LE();
@@ -851,9 +952,11 @@
 		var nonWitEnd = pos;
 
 		if (isSegWit) {
+			var hasAnyWitness = false;
 			for (var w = 0; w < vinCount; w++) {
 				var itemCount = readVarInt();
 				if (itemCount > 10000) throw createError("RAW_TX_INVALID");
+				if (itemCount > 0) hasAnyWitness = true;
 				for (var wi = 0; wi < itemCount; wi++) {
 					var itemLen = readVarInt();
 					if (itemLen > 100000) throw createError("RAW_TX_INVALID");
@@ -861,6 +964,7 @@
 					pos += itemLen;
 				}
 			}
+			if (!hasAnyWitness) throw createError("RAW_TX_INVALID");
 		}
 
 		var locktime = readUint32LE();
@@ -899,24 +1003,27 @@
 	// 打包待签名账单 JSON（纯公开数据，不含任何私钥或口令，便于二维码/文本跨设备传递）
 	function createUnsignedBill(params) {
 		var isTestnet = !!params.isTestnet;
-		if (!params.inputs || !params.inputs.length) {
-			throw createError("NO_INPUTS");
+		if (!params.inputs || !params.inputs.length || params.inputs.length > 200) {
+			throw createError(params.inputs && params.inputs.length > 200 ? "BILL_UNSUPPORTED_FORMAT" : "NO_INPUTS");
 		}
-		if (!params.outputs || !params.outputs.length) {
-			throw createError("NO_OUTPUTS");
+		if (!params.outputs || !params.outputs.length || params.outputs.length > 200) {
+			throw createError(params.outputs && params.outputs.length > 200 ? "BILL_UNSUPPORTED_FORMAT" : "NO_OUTPUTS");
 		}
 
 		var cleanInputs = [];
-		var seenOutpoints = {};
+		var seenOutpoints = Object.create(null);
 		var totalInputSats = 0;
 		for (var i = 0; i < params.inputs.length; i++) {
 			var inp = params.inputs[i];
+			if (!inp || typeof inp !== "object") {
+				throw createError("BILL_UNSUPPORTED_FORMAT");
+			}
 			var txidClean = String(inp.txid || "").trim().toLowerCase();
 			if (!/^[0-9a-f]{64}$/.test(txidClean)) {
 				throw createError("INVALID_TXID", String(i + 1));
 			}
-			var voutNum = Number(inp.vout);
-			if (inp.vout === "" || inp.vout === null || inp.vout === undefined || !isFinite(voutNum) || Math.floor(voutNum) !== voutNum || voutNum < 0 || voutNum > 0xffffffff) {
+			var voutNum = parseStrictUint(inp.vout, 0xffffffff);
+			if (voutNum === null) {
 				throw createError("INVALID_VOUT", String(i + 1));
 			}
 			var key = txidClean + ":" + voutNum;
@@ -925,8 +1032,8 @@
 			}
 			seenOutpoints[key] = true;
 
-			var sats = Number(inp.valueSats !== undefined ? inp.valueSats : inp.sats);
-			if (!isFinite(sats) || Math.floor(sats) !== sats || sats <= 0 || sats > MAX_SATOSHIS) {
+			var sats = parseStrictUint(inp.valueSats !== undefined ? inp.valueSats : inp.sats, MAX_SATOSHIS);
+			if (sats === null || sats <= 0) {
 				throw createError("INVALID_INPUT_AMOUNT", String(i + 1));
 			}
 			var st = String(inp.scriptType || inp.type || "p2wpkh").toLowerCase();
@@ -950,10 +1057,13 @@
 		var totalOutputSats = 0;
 		for (var j = 0; j < params.outputs.length; j++) {
 			var out = params.outputs[j];
+			if (!out || typeof out !== "object") {
+				throw createError("BILL_UNSUPPORTED_FORMAT");
+			}
 			var addr = String(out.address !== undefined ? out.address : (out.addr || "")).trim();
 			var decoded = addressToScriptPubKey(addr, isTestnet);
-			var oSats = Number(out.valueSats !== undefined ? out.valueSats : out.sats);
-			if (!isFinite(oSats) || Math.floor(oSats) !== oSats || oSats <= 0 || oSats > MAX_SATOSHIS) {
+			var oSats = parseStrictUint(out.valueSats !== undefined ? out.valueSats : out.sats, MAX_SATOSHIS);
+			if (oSats === null || oSats <= 0) {
 				throw createError("INVALID_OUTPUT_AMOUNT", String(j + 1));
 			}
 			totalOutputSats += oSats;
@@ -978,8 +1088,13 @@
 		};
 		if (params.fromAddress && String(params.fromAddress).trim()) {
 			var cleanFrom = String(params.fromAddress).trim();
-			// 校验账单来源地址必须与账单所属网络严格一致且为合法可花类型
-			detectSpendAddressType(cleanFrom, isTestnet);
+			// 校验账单来源地址必须与账单所属网络严格一致，且其地址脚本类型必须与每一笔输入一致
+			var expectedFromType = detectSpendAddressType(cleanFrom, isTestnet);
+			for (var cIdx = 0; cIdx < cleanInputs.length; cIdx++) {
+				if (cleanInputs[cIdx].type !== expectedFromType) {
+					throw createError("BILL_SCRIPT_MISMATCH", cleanFrom);
+				}
+			}
 			data.from = cleanFrom;
 		}
 
@@ -1007,6 +1122,9 @@
 		var raw = String(jsonStr || "").trim();
 		if (!raw) {
 			throw createError("BILL_EMPTY");
+		}
+		if (raw.length > 200000) {
+			throw createError("BILL_UNSUPPORTED_FORMAT");
 		}
 		var obj;
 		try {
@@ -1066,6 +1184,7 @@
 		parseAmountToSats: parseAmountToSats,
 		formatSatsToBtc: formatSatsToBtc,
 		parseWif: parseWif,
+		inspectWif: inspectWif,
 		addressToScriptPubKey: addressToScriptPubKey,
 		scriptPubKeyToAddress: scriptPubKeyToAddress,
 		detectSpendAddressType: detectSpendAddressType,

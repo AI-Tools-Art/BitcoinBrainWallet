@@ -137,7 +137,10 @@
 	 * @returns {string}
 	 */
 	function encodeSegWitAddress(hrp, witnessVersion, witnessProgram) {
-		if (witnessVersion < 0 || witnessVersion > 16) {
+		if (typeof hrp !== "string" || hrp.length < 1 || hrp.length > 83) {
+			throw new Error("Invalid HRP");
+		}
+		if (witnessVersion < 0 || witnessVersion > 16 || Math.floor(witnessVersion) !== witnessVersion) {
 			throw new Error("Invalid witness version");
 		}
 		if (!witnessProgram || witnessProgram.length < 2 || witnessProgram.length > 40) {
@@ -145,6 +148,9 @@
 		}
 		if (witnessVersion === 0 && witnessProgram.length !== 20 && witnessProgram.length !== 32) {
 			throw new Error("Invalid witness program length for v0: expected 20 or 32 bytes");
+		}
+		if (witnessVersion === 1 && witnessProgram.length !== 32) {
+			throw new Error("Invalid witness program length for v1: expected 32 bytes");
 		}
 		var words = convertBits(witnessProgram, 8, 5, true);
 		var spec = (witnessVersion === 0) ? "bech32" : "bech32m";

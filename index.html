@@ -4,10 +4,17 @@
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<meta name="referrer" content="no-referrer">
+	<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'none'; form-action 'none'; script-src-attr 'none'; img-src data:; font-src 'none'; media-src 'none'; worker-src 'none'; child-src 'none'; connect-src 'self' https://mempool.space https://blockstream.info https://blockchain.info https://testnet.blockchain.info https://api.blockchair.com https://mutinynet.com;">
 	<title>比特币脑钱包 - BitcoinBrainWallet</title>
 	<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+	<div id="frameguard" class="frame-guard" style="display: none;" role="alert">
+		<div class="frame-guard-card">
+			<h2 data-i18n="frameGuardTitle">安全拦截：禁止在嵌套框架 (iframe) 中运行</h2>
+			<p data-i18n="frameGuardDesc">检测到当前页面被嵌入在第三方框架内，存在点击劫持或私钥窃取风险。请直接关闭此页，并在独立的 Chrome 匿名窗口中打开本工具。</p>
+		</div>
+	</div>
 	<div id="main">
 		<div class="lang-bar">
 			<div class="network-control">
@@ -233,6 +240,7 @@
 				</div>
 
 				<div id="brainkeyarea" class="keyarea">
+					<div id="brainweakwarn" class="brain-weak-warn" style="display: none;" role="alert"></div>
 					<div class="results-header">
 						<span class="results-title" data-i18n="resultsTitle">生成结果</span>
 						<button type="button" class="btn btn-use-sign" id="brainuseforsign">
@@ -341,7 +349,7 @@
 							<button type="button" class="btn btn-mini-accent" id="txprepfillbrain" style="display: none;" data-i18n="txPrepFillTestBrain">填入当前测试网脑钱包地址</button>
 						</div>
 						<div class="tx-prep-query-row">
-							<input type="text" id="txprepaddr" class="text-input tx-mono-input" autocomplete="off" spellcheck="false" placeholder="输入或粘贴你的比特币收款地址（非私钥）" data-i18n-placeholder="txPrepAddrPlaceholder">
+							<input type="text" id="txprepaddr" class="text-input tx-mono-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入或粘贴你的比特币收款地址（非私钥）" data-i18n-placeholder="txPrepAddrPlaceholder">
 							<select id="txprepnode" class="text-input tx-select tx-prep-node">
 								<option value="mempool">mempool.space</option>
 								<option value="blockstream">blockstream.info</option>
@@ -404,6 +412,7 @@
 							</div>
 						</div>
 
+						<div id="txprephighfeewarn" class="tx-safety-warn" style="display: none;" role="alert"></div>
 						<div id="txprepbuilderr" class="tx-error-box" style="display: none;" role="alert"></div>
 
 						<div class="action-bar tx-action-bar">
@@ -483,7 +492,7 @@
 							</div>
 						</div>
 						<p class="tx-import-desc" data-i18n="txImportDesc">将在联网设备「① 联网准备账单」生成的账单文本（扫码复制或 U 盘拷入）粘贴到下方，系统会自动整理成清晰的对账单。</p>
-						<textarea id="tximportbillinput" class="text-input tx-mono-input tx-textarea tx-import-textarea" rows="3" autocomplete="off" spellcheck="false" placeholder="在此粘贴待签名账单 JSON（如 {&quot;v&quot;:1,&quot;t&quot;:&quot;bbw-tx&quot;,...}）" data-i18n-placeholder="txImportPlaceholder"></textarea>
+						<textarea id="tximportbillinput" class="text-input tx-mono-input tx-textarea tx-import-textarea" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="在此粘贴待签名账单 JSON（如 {&quot;v&quot;:1,&quot;t&quot;:&quot;bbw-tx&quot;,...}）" data-i18n-placeholder="txImportPlaceholder"></textarea>
 						<div class="tx-import-actions">
 							<button type="button" class="btn btn-mini-accent" id="tximportbillbtn" data-i18n="txImportBtn">解析并导入账单</button>
 							<button type="button" class="btn btn-secondary btn-sm" id="tximportclearbtn" data-i18n="txImportClearBtn">清除账单</button>
@@ -657,7 +666,7 @@
 						<div class="field-header">
 							<label class="label" for="txbroadcasthex" data-i18n="txBroadcastHexLabel">待广播的原始交易 (Raw TX Hex)</label>
 						</div>
-						<textarea id="txbroadcasthex" class="text-input tx-mono-input tx-textarea" rows="4" autocomplete="off" spellcheck="false" placeholder="粘贴离线签名生成的 Raw TX Hex（扫码复制后粘贴于此）" data-i18n-placeholder="txBroadcastHexPlaceholder"></textarea>
+						<textarea id="txbroadcasthex" class="text-input tx-mono-input tx-textarea" rows="4" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="粘贴离线签名生成的 Raw TX Hex（扫码复制后粘贴于此）" data-i18n-placeholder="txBroadcastHexPlaceholder"></textarea>
 						<div id="txbroadcastpreview" class="tx-broadcast-preview" style="display: none;"></div>
 					</div>
 

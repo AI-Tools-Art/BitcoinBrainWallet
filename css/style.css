@@ -12,6 +12,51 @@ html, body {
 	-webkit-font-smoothing: antialiased;
 }
 
+.frame-guard {
+	position: fixed;
+	inset: 0;
+	z-index: 99999;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+	background-color: #2b0b0b;
+	color: #ffffff;
+}
+
+.frame-guard-card {
+	max-width: 520px;
+	padding: 24px;
+	border-radius: 12px;
+	background-color: #461212;
+	border: 2px solid #ef4444;
+	text-align: center;
+}
+
+.frame-guard-card h2 {
+	margin: 0 0 10px;
+	font-size: 18px;
+	color: #fecaca;
+}
+
+.frame-guard-card p {
+	margin: 0;
+	font-size: 14px;
+	line-height: 1.65;
+	color: #fee2e2;
+}
+
+.brain-weak-warn {
+	padding: 11px 14px;
+	border-radius: 8px;
+	background-color: #fff0f0;
+	border: 1.5px solid #e05252;
+	color: #991111;
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1.55;
+}
+
 #main {
 	position: relative;
 	text-align: center;
@@ -2869,18 +2914,39 @@ html[dir="rtl"] .key-info .output {
 	}
 
 	.lang-bar,
-	#testnet,
 	.site-header,
 	.panel-header,
 	.commands,
 	.results-header,
 	.btn-copy,
 	.btn-use-sign,
-	.tx-workflow-strip,
+	.faucet-banner-top button,
+	.faucet-chain-row,
+	.faucet-links-row,
+	.faucet-guide-row,
+	.tx-stepper-bar,
+	.tx-prep-section,
+	.tx-sign-section,
 	.tx-broadcast-section,
+	.tx-modal-backdrop,
 	.key-block.segwit-unavailable,
 	.footer {
 		display: none !important;
+	}
+
+	body:not(.is-testnet) #testnet {
+		display: none !important;
+	}
+
+	body.is-testnet #testnet {
+		display: block !important;
+		box-shadow: none;
+		margin-bottom: 12px;
+		padding: 8px 12px;
+	}
+
+	body.is-testnet .faucet-banner-top {
+		margin-bottom: 0;
 	}
 
 	.app-card {
