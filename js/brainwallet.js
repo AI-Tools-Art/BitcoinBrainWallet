@@ -1,16 +1,25 @@
 /**
- * 比特币脑钱包核心模块（中文版）
+ * 比特币脑钱包核心模块
  * 算法：SHA256(口令) -> secp256k1 私钥 -> P2PKH 地址、P2WPKH(bc1q) 地址 & WIF 私钥
  */
 (function (global) {
-	var MESSAGES = {
+	var FALLBACK_MESSAGES = {
 		passphraseTooShort: "这个密码太短了 \n\n",
 		passphraseWarning: "警告：选择一个足够强大的口令非常重要，它可以避免你的私钥被暴力破解。 此外，UTF-8编码有效。请注意区分全角/半角",
 		passphraseDoesNotMatch: "两次输入的口令不一致",
 		testnetActivated: "测试网模式已激活 (TESTNET)",
 		segwitNoteCompressed: "基于压缩公钥生成（BIP173 Bech32），可直接配合下方压缩私钥 (WIF) 导入现代钱包。",
-		segwitNoteUncompressed: "提示：P2WPKH 地址按协议固定由压缩公钥生成；若计划使用该地址收款并导入其他钱包，建议勾选上方「压缩地址？」获取对应的压缩私钥 (WIF)。"
+		segwitNoteUncompressed: "提示：P2WPKH 地址按协议固定由压缩公钥生成；若计划使用该地址收款并导入其他钱包，建议勾选上方「压缩地址？」获取对应的压缩私钥 (WIF)。",
+		statusLocal: "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）",
+		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开"
 	};
+
+	function t(key) {
+		if (global.I18n && typeof global.I18n.t === "function") {
+			return global.I18n.t(key);
+		}
+		return FALLBACK_MESSAGES[key] || key;
+	}
 
 	function getQueryString() {
 		var result = {};
@@ -22,6 +31,9 @@
 		}
 		return result;
 	}
+
+	var isTestnetActive = false;
+	var lastDerivedCompressed = null;
 
 	var BrainWallet = {
 		minPassphraseLength: 15,
@@ -45,6 +57,34 @@
 			};
 		},
 
+		updateSegwitNote: function (compressed) {
+			var segwitNoteEl = document.getElementById("brainsegwitnote");
+			if (!segwitNoteEl) return;
+			segwitNoteEl.textContent = compressed ? t("segwitNoteCompressed") : t("segwitNoteUncompressed");
+			segwitNoteEl.className = compressed ? "key-note" : "key-note warn";
+		},
+
+		updateDynamicText: function () {
+			var warningEl = document.getElementById("brainwarning");
+			if (warningEl) {
+				warningEl.textContent = t("passphraseWarning");
+			}
+
+			if (isTestnetActive) {
+				var banner = document.getElementById("testnet");
+				if (banner) {
+					banner.textContent = t("testnetActivated");
+				}
+			}
+
+			var keyArea = document.getElementById("brainkeyarea");
+			if (keyArea && keyArea.classList.contains("visible") && lastDerivedCompressed !== null) {
+				BrainWallet.updateSegwitNote(lastDerivedCompressed);
+			}
+
+			BrainWallet.updateProtocolStatus();
+		},
+
 		view: function () {
 			var passphraseInput = document.getElementById("brainpassphrase");
 			var confirmInput = document.getElementById("brainpassphraseconfirm");
@@ -60,15 +100,12 @@
 				if (key.length >= BrainWallet.minPassphraseLength) {
 					var compressed = compressedCheckbox.checked;
 					var wallet = BrainWallet.deriveWallet(key, compressed);
+					lastDerivedCompressed = compressed;
 					document.getElementById("brainbtcaddress").textContent = wallet.address;
 					document.getElementById("brainbtcsegwitaddress").textContent = wallet.segwitAddress;
 					document.getElementById("brainbtcprivwif").textContent = wallet.privateKeyWif;
 
-					var segwitNoteEl = document.getElementById("brainsegwitnote");
-					if (segwitNoteEl) {
-						segwitNoteEl.textContent = compressed ? MESSAGES.segwitNoteCompressed : MESSAGES.segwitNoteUncompressed;
-						segwitNoteEl.className = compressed ? "key-note" : "key-note warn";
-					}
+					BrainWallet.updateSegwitNote(compressed);
 
 					global.QRCodeHelper.showQrCode({
 						brainqrcodepublic: wallet.address,
@@ -77,11 +114,11 @@
 					});
 					document.getElementById("brainkeyarea").classList.add("visible");
 				} else {
-					global.alert(MESSAGES.passphraseTooShort + MESSAGES.passphraseWarning);
+					global.alert(t("passphraseTooShort") + t("passphraseWarning"));
 					BrainWallet.clear();
 				}
 			} else {
-				global.alert(MESSAGES.passphraseDoesNotMatch);
+				global.alert(t("passphraseDoesNotMatch"));
 				BrainWallet.clear();
 			}
 		},
@@ -89,6 +126,7 @@
 		clear: function () {
 			var keyArea = document.getElementById("brainkeyarea");
 			keyArea.classList.remove("visible");
+			lastDerivedCompressed = null;
 			document.getElementById("brainbtcaddress").textContent = "";
 			document.getElementById("brainbtcsegwitaddress").textContent = "";
 			document.getElementById("brainbtcprivwif").textContent = "";
@@ -122,18 +160,19 @@
 			if (!statusEl) return;
 			if (global.location.protocol === "file:") {
 				statusEl.className = "status-good";
-				statusEl.textContent = "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）";
+				statusEl.textContent = t("statusLocal");
 			} else {
 				statusEl.className = "status-warn";
-				statusEl.textContent = "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开";
+				statusEl.textContent = t("statusOnline");
 			}
 		},
 
 		checkTestnetMode: function () {
 			var params = getQueryString();
 			if (params.testnet === "true" || params.testnet === "1") {
+				isTestnetActive = true;
 				var banner = document.getElementById("testnet");
-				banner.textContent = MESSAGES.testnetActivated;
+				banner.textContent = t("testnetActivated");
 				banner.style.display = "block";
 				Bitcoin.Address.networkVersion = 0x6F;
 				Bitcoin.ECKey.privateKeyPrefix = 0xEF;
@@ -146,9 +185,6 @@
 			var showCheckbox = document.getElementById("brainpassphraseshow");
 			var viewButton = document.getElementById("brainview");
 			var printButton = document.getElementById("brainprint");
-			var warningEl = document.getElementById("brainwarning");
-
-			warningEl.textContent = MESSAGES.passphraseWarning;
 
 			function handleEnter(event) {
 				if (event.key === "Enter" || event.keyCode === 13) {
@@ -173,8 +209,12 @@
 				global.print();
 			});
 
+			if (global.I18n && typeof global.I18n.onChange === "function") {
+				global.I18n.onChange(BrainWallet.updateDynamicText);
+			}
+
 			BrainWallet.checkTestnetMode();
-			BrainWallet.updateProtocolStatus();
+			BrainWallet.updateDynamicText();
 			passphraseInput.focus();
 		}
 	};

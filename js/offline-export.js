@@ -6,6 +6,24 @@
 (function (global) {
 	var DOWNLOAD_FILENAME = "BitcoinBrainWallet-offline.html";
 
+	var FALLBACK_MESSAGES = {
+		downloadOffline: "下载离线单文件版 (.html)",
+		exporting: "正在打包离线版...",
+		exportFileProtocolAlert:
+			"当前处于本地 file:// 文件模式，浏览器安全策略会阻止读取同级脚本文件进行打包。\n\n" +
+			"• 如需下载单文件离线版 (.html)，请通过 GitHub Pages（或本地 HTTP 服务）打开本页面后点击此按钮。\n" +
+			"• 当前本地目录中的 index.html 本身已可直接断网离线使用。",
+		exportFailedPrefix: "打包离线单文件失败：",
+		exportFetchFailed: "加载资源失败"
+	};
+
+	function t(key) {
+		if (global.I18n && typeof global.I18n.t === "function") {
+			return global.I18n.t(key);
+		}
+		return FALLBACK_MESSAGES[key] || key;
+	}
+
 	function escapeClosingTag(text, tagName) {
 		var re = new RegExp("</(" + tagName + ")", "gi");
 		return text.replace(re, "<\\/$1");
@@ -14,7 +32,7 @@
 	function fetchText(url) {
 		return global.fetch(url, { cache: "no-cache" }).then(function (response) {
 			if (!response.ok) {
-				throw new Error("加载资源失败 (" + response.status + "): " + url);
+				throw new Error(t("exportFetchFailed") + " (" + response.status + "): " + url);
 			}
 			return response.text();
 		});
@@ -22,6 +40,20 @@
 
 	function sanitizeClone(root) {
 		root.setAttribute("data-standalone", "true");
+		root.setAttribute("lang", "zh-CN");
+		root.setAttribute("dir", "ltr");
+
+		var langButtons = root.querySelectorAll(".lang-btn[data-lang]");
+		for (var b = 0; b < langButtons.length; b++) {
+			var isZh = langButtons[b].getAttribute("data-lang") === "zh";
+			if (isZh) {
+				langButtons[b].classList.add("active");
+				langButtons[b].setAttribute("aria-pressed", "true");
+			} else {
+				langButtons[b].classList.remove("active");
+				langButtons[b].setAttribute("aria-pressed", "false");
+			}
+		}
 
 		var passphraseInput = root.querySelector("#brainpassphrase");
 		if (passphraseInput) {
@@ -167,18 +199,13 @@
 
 		download: function (button) {
 			if (global.location.protocol === "file:") {
-				global.alert(
-					"当前处于本地 file:// 文件模式，浏览器安全策略会阻止读取同级脚本文件进行打包。\n\n" +
-					"• 如需下载单文件离线版 (.html)，请通过 GitHub Pages（或本地 HTTP 服务）打开本页面后点击此按钮。\n" +
-					"• 当前本地目录中的 index.html 本身已可直接断网离线使用。"
-				);
+				global.alert(t("exportFileProtocolAlert"));
 				return;
 			}
 
-			var originalText = button ? button.textContent : "";
 			if (button) {
 				button.disabled = true;
-				button.textContent = "正在打包离线版...";
+				button.textContent = t("exporting");
 			}
 
 			buildStandaloneHtml()
@@ -186,12 +213,12 @@
 					triggerDownload(html, DOWNLOAD_FILENAME);
 				})
 				.catch(function (err) {
-					global.alert("打包离线单文件失败：" + (err && err.message ? err.message : String(err)));
+					global.alert(t("exportFailedPrefix") + (err && err.message ? err.message : String(err)));
 				})
 				.then(function () {
 					if (button) {
 						button.disabled = false;
-						button.textContent = originalText;
+						button.textContent = t("downloadOffline");
 					}
 				});
 		},
