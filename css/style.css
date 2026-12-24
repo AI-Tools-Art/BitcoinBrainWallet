@@ -238,6 +238,18 @@ html, body {
 	user-select: all;
 }
 
+.key-info .key-note {
+	display: block;
+	margin-top: 6px;
+	font-size: 82%;
+	line-height: 1.45;
+	color: #555;
+}
+
+.key-info .key-note.warn {
+	color: #9a5b00;
+}
+
 .hidden-row {
 	visibility: hidden;
 }

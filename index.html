@@ -60,8 +60,17 @@
 					<div class="key-block public">
 						<div id="brainqrcodepublic" class="qrcode-box"></div>
 						<div class="key-info">
-							<span class="label" id="brainlabelbitcoinaddress">比特币地址</span>
+							<span class="label" id="brainlabelbitcoinaddress">比特币地址 (P2PKH / Legacy)</span>
 							<span class="output" id="brainbtcaddress"></span>
+						</div>
+					</div>
+
+					<div class="key-block public segwit">
+						<div id="brainqrcodesegwit" class="qrcode-box"></div>
+						<div class="key-info">
+							<span class="label" id="brainlabelsegwitaddress">隔离见证地址 (P2WPKH / Native SegWit)</span>
+							<span class="output" id="brainbtcsegwitaddress"></span>
+							<span class="key-note" id="brainsegwitnote"></span>
 						</div>
 					</div>
 
@@ -110,6 +119,7 @@
 	<script src="lib/scrypt.js"></script>
 
 	<!-- 脑钱包业务模块 -->
+	<script src="js/bech32.js"></script>
 	<script src="js/qrcode-helper.js"></script>
 	<script src="js/brainwallet.js"></script>
 </body>
