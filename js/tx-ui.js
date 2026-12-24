@@ -1,23 +1,22 @@
 /**
- * 离线交易签名 & 链上广播界面控制模块
- * - 负责主卡片顶部标签页切换（脑钱包 <-> 离线签名 & 广播）
- * - 支持一键载入脑钱包页已生成的私钥，或手动输入任意 WIF 私钥
- * - 支持多输入 UTXO / 多输出（含自动找零与余额填充）、离线签名、高容量二维码渲染
- * - 支持联网设备粘贴 Raw TX Hex 离线预解析核对，并仅在用户主动点击时向公共比特币节点广播
+ * 离线交易签名 & 链上广播界面控制模块（三步气隙工作流）
+ * ① 联网准备账单（仅公开地址查询可花记录并打包 JSON + 二维码，绝不接触私钥）
+ * ② 离线确认与签名（支持一键导入账单并展示银行转账风确认卡，或展开高级手动填写；遵循中本聪一址一用全额转出原则；异常高矿工费强制拦截确认）
+ * ③ 链上广播（仅联网设备粘贴 Raw TX Hex，离线预解析核对 TXID 后主动广播）
  */
 (function (global) {
-	var BROADCAST_NODES = {
+	var API_NODES = {
 		mempool: {
-			mainnetApi: "https://mempool.space/api/tx",
-			testnetApi: "https://mempool.space/testnet/api/tx",
+			mainnetBase: "https://mempool.space/api",
+			testnetBase: "https://mempool.space/testnet/api",
 			mainnetExplorer: "https://mempool.space/tx/",
 			testnetExplorer: "https://mempool.space/testnet/tx/",
 			mainnetPush: "https://mempool.space/tx/push",
 			testnetPush: "https://mempool.space/testnet/tx/push"
 		},
 		blockstream: {
-			mainnetApi: "https://blockstream.info/api/tx",
-			testnetApi: "https://blockstream.info/testnet/api/tx",
+			mainnetBase: "https://blockstream.info/api",
+			testnetBase: "https://blockstream.info/testnet/api",
 			mainnetExplorer: "https://blockstream.info/tx/",
 			testnetExplorer: "https://blockstream.info/testnet/tx/",
 			mainnetPush: "https://blockstream.info/tx/push",
@@ -41,15 +40,34 @@
 		ADDRESS_INVALID: "txErrAddressInvalid",
 		ADDRESS_NETWORK_MISMATCH: "txErrAddressNetwork",
 		INVALID_OUTPUT_AMOUNT: "txErrInvalidOutputAmount",
-		INSUFFICIENT_FUNDS: "txErrInsufficientFunds"
+		INSUFFICIENT_FUNDS: "txErrInsufficientFunds",
+		WATCH_ADDRESS_UNSUPPORTED_TYPE: "txErrWatchUnsupported",
+		BILL_EMPTY: "txErrBillEmpty",
+		BILL_INVALID_JSON: "txErrBillInvalidJson",
+		BILL_UNSUPPORTED_FORMAT: "txErrBillUnsupported",
+		BILL_NETWORK_MISMATCH: "txErrBillNetwork"
 	};
 
 	var currentTab = "brain";
-	var currentUnit = "btc"; // "btc" | "sat"
+	var currentStep = "sign"; // "prep" | "sign" | "broad"
+	var currentUnit = "btc";  // "btc" | "sat"
 	var currentKeyInfo = null;
+	var importedFromAddress = "";
 	var lastSignedResult = null;
-	var lastBroadcastState = null; // { ok: boolean, txid?: string, error?: string, nodeKey?: string }
+	var lastBroadcastState = null;
 	var loadedFromBrainNotice = false;
+	var highFeeBlocked = false;
+	var lastHighFeeSig = "";
+
+	// 步骤 ① 观察模式状态
+	var prepState = {
+		address: "",
+		scriptType: "p2wpkh",
+		utxos: [], // [{ txid, vout, value, confirmed, checked }]
+		lastFees: null,
+		lastBillJson: ""
+	};
+
 	var copyTimers = [];
 
 	function t(key, params) {
@@ -73,6 +91,14 @@
 		return t("txErrSignFailed", { detail: err.message || String(err) });
 	}
 
+	function escapeHtml(str) {
+		return String(str)
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;");
+	}
+
 	function formatSatsDisplay(sats) {
 		if (currentUnit === "sat") {
 			return sats.toLocaleString("en-US") + " sat";
@@ -85,6 +111,12 @@
 			return String(sats);
 		}
 		return global.TxSigner.formatSatsToBtc(sats);
+	}
+
+	function shortenStr(str, head, tail) {
+		var s = String(str || "");
+		if (s.length <= head + tail + 3) return s;
+		return s.slice(0, head) + "..." + s.slice(s.length - tail);
 	}
 
 	function copyText(text, button) {
@@ -146,7 +178,7 @@
 		}
 	}
 
-	// ===== 标签页切换 =====
+	// ===== 顶层标签页切换 =====
 	function switchTab(tabName) {
 		var brainArea = document.getElementById("brainarea");
 		var txArea = document.getElementById("txarea");
@@ -163,12 +195,11 @@
 			tabTx.classList.add("active");
 			tabTx.setAttribute("aria-selected", "true");
 
-			// 如果私钥栏为空且脑钱包已生成私钥，自动载入以顺畅衔接
 			var wifInput = document.getElementById("txwif");
 			if (wifInput && !String(wifInput.value || "").trim()) {
 				loadFromBrainWallet(true);
 			}
-			updateBroadcastEnvNotice();
+			updateEnvNotices();
 		} else {
 			txArea.classList.add("tab-hidden");
 			brainArea.classList.remove("tab-hidden");
@@ -179,6 +210,438 @@
 		}
 	}
 
+	// ===== 三步子视图切换（联网准备 / 离线签名 / 链上广播） =====
+	function switchStep(stepName) {
+		var map = {
+			prep: { btn: document.getElementById("txstepbtnprep"), panel: document.getElementById("txpanelprep") },
+			sign: { btn: document.getElementById("txstepbtnsign"), panel: document.getElementById("txpanelsign") },
+			broad: { btn: document.getElementById("txstepbtnbroad"), panel: document.getElementById("txpanelbroad") }
+		};
+		if (!map.prep.panel || !map.sign.panel || !map.broad.panel) return;
+		currentStep = map[stepName] ? stepName : "sign";
+
+		for (var k in map) {
+			if (!Object.prototype.hasOwnProperty.call(map, k)) continue;
+			var isAct = (k === currentStep);
+			if (map[k].btn) {
+				map[k].btn.classList.toggle("active", isAct);
+				map[k].btn.setAttribute("aria-selected", isAct ? "true" : "false");
+			}
+			if (map[k].panel) {
+				map[k].panel.classList.toggle("tx-step-hidden", !isAct);
+			}
+		}
+		updateEnvNotices();
+	}
+
+	// ===== 折叠面板（高级手动填写）与图文指引弹窗 =====
+	function setManualDrawerOpen(open) {
+		var toggleBtn = document.getElementById("txmanualtoggle");
+		var body = document.getElementById("txmanualbody");
+		if (!toggleBtn || !body) return;
+		if (open) {
+			body.classList.remove("is-collapsed");
+			toggleBtn.setAttribute("aria-expanded", "true");
+			toggleBtn.classList.add("is-open");
+		} else {
+			body.classList.add("is-collapsed");
+			toggleBtn.setAttribute("aria-expanded", "false");
+			toggleBtn.classList.remove("is-open");
+		}
+	}
+
+	function openHelpModal() {
+		var modal = document.getElementById("txhelpmodal");
+		if (modal) modal.style.display = "flex";
+	}
+
+	function closeHelpModal() {
+		var modal = document.getElementById("txhelpmodal");
+		if (modal) modal.style.display = "none";
+	}
+
+	// ===== 通用输出地址行（支持步骤 ① 与步骤 ② 复用，均遵循中本聪「一址一用」原则） =====
+	function createOutputRow(options) {
+		options = options || {};
+		var isPrep = !!options.isPrep;
+		var row = document.createElement("div");
+		row.className = "tx-item-card tx-output-row";
+		var unitTag = isPrep ? "BTC" : ((currentUnit === "sat") ? "sat" : "BTC");
+
+		row.innerHTML =
+			'<div class="tx-item-top">' +
+				'<div class="tx-item-title-wrap">' +
+					'<span class="tx-item-index"></span>' +
+					'<span class="tx-addr-type-tag" style="display: none;"></span>' +
+				'</div>' +
+				'<button type="button" class="btn btn-ghost-danger tx-remove-btn">' + escapeHtml(t("txRemoveRow")) + '</button>' +
+			'</div>' +
+			'<div class="tx-grid-out">' +
+				'<div class="tx-field tx-span-addr">' +
+					'<label class="tx-sublabel" data-tx-i18n="txOutputAddress">' + escapeHtml(t("txOutputAddress")) + '</label>' +
+					'<input type="text" class="text-input tx-mono-input tx-out-addr" autocomplete="off" spellcheck="false" placeholder="' + escapeHtml(t("txOutputAddressPlaceholder")) + '" value="' + escapeHtml(options.address || "") + '">' +
+				'</div>' +
+				'<div class="tx-field tx-span-outamt">' +
+					'<div class="tx-sublabel-row">' +
+						'<label class="tx-sublabel"><span data-tx-i18n="txOutputAmount">' + escapeHtml(t("txOutputAmount")) + '</span> (<span class="tx-unit-tag">' + unitTag + '</span>)</label>' +
+						'<button type="button" class="btn btn-mini tx-fill-rem-btn">' + escapeHtml(t("txFillRemaining")) + '</button>' +
+					'</div>' +
+					'<input type="text" inputmode="decimal" class="text-input tx-mono-input tx-out-amount" autocomplete="off" placeholder="' + (unitTag === "sat" ? "90000" : "0.0009") + '" value="' + escapeHtml(options.amount || "") + '">' +
+				'</div>' +
+			'</div>';
+
+		var addrInput = row.querySelector(".tx-out-addr");
+		var amtInput = row.querySelector(".tx-out-amount");
+		var fillBtn = row.querySelector(".tx-fill-rem-btn");
+		var rmBtn = row.querySelector(".tx-remove-btn");
+
+		var onChange = isPrep ? updatePrepSummary : updateSummary;
+		if (addrInput) {
+			addrInput.addEventListener("input", function () {
+				updateOutputAddrTag(row);
+				onChange();
+			});
+		}
+		if (amtInput) {
+			amtInput.addEventListener("input", onChange);
+		}
+		if (fillBtn) {
+			fillBtn.addEventListener("click", function () {
+				if (isPrep) fillPrepRemainingForOutput(row);
+				else fillRemainingForOutput(row);
+			});
+		}
+		if (rmBtn) {
+			rmBtn.addEventListener("click", function () {
+				var list = document.getElementById(isPrep ? "txprepoutlist" : "txoutputslist");
+				if (list && list.children.length > 1) {
+					list.removeChild(row);
+					refreshRowIndices();
+					onChange();
+				}
+			});
+		}
+
+		updateOutputAddrTag(row);
+		return row;
+	}
+
+	function updateOutputAddrTag(row) {
+		var addrInput = row.querySelector(".tx-out-addr");
+		var tag = row.querySelector(".tx-addr-type-tag");
+		if (!addrInput || !tag || !global.TxSigner) return;
+		var val = String(addrInput.value || "").trim();
+		if (!val) {
+			tag.style.display = "none";
+			tag.textContent = "";
+			tag.className = "tx-addr-type-tag";
+			return;
+		}
+		try {
+			var info = global.TxSigner.addressToScriptPubKey(val, isTestnet());
+			tag.textContent = info.type;
+			tag.className = "tx-addr-type-tag valid";
+			tag.style.display = "inline-block";
+		} catch (e) {
+			tag.textContent = "!";
+			tag.className = "tx-addr-type-tag invalid";
+			tag.style.display = "inline-block";
+		}
+	}
+
+	// =========================================================================
+	// 步骤 ①：联网准备待签名账单（观察模式 · 仅公开地址）
+	// =========================================================================
+	function showPrepError(elId, msg) {
+		var el = document.getElementById(elId);
+		if (!el) return;
+		el.textContent = msg;
+		el.style.display = msg ? "block" : "none";
+	}
+
+	function handlePrepFetch() {
+		showPrepError("txpreperror", "");
+		showPrepError("txprepbuilderr", "");
+		var addrInput = document.getElementById("txprepaddr");
+		var nodeSelect = document.getElementById("txprepnode");
+		var btn = document.getElementById("txprepfetchbtn");
+		var btnLabel = document.getElementById("txprepfetchlabel");
+		if (!addrInput || !global.TxSigner) return;
+
+		var addr = String(addrInput.value || "").trim();
+		var spendType;
+		try {
+			spendType = global.TxSigner.detectSpendAddressType(addr, isTestnet());
+		} catch (err) {
+			showPrepError("txpreperror", formatError(err));
+			return;
+		}
+
+		var nodeKey = (nodeSelect && API_NODES[nodeSelect.value]) ? nodeSelect.value : "mempool";
+		var node = API_NODES[nodeKey];
+		var apiBase = isTestnet() ? node.testnetBase : node.mainnetBase;
+		var utxoUrl = apiBase + "/address/" + encodeURIComponent(addr) + "/utxo";
+
+		if (btn) btn.disabled = true;
+		if (btnLabel) btnLabel.textContent = t("txPrepFetching");
+
+		var utxoReq = global.fetch(utxoUrl).then(function (r) {
+			if (!r.ok) {
+				return r.text().then(function (txt) { throw new Error(txt || ("HTTP " + r.status)); });
+			}
+			return r.json();
+		});
+
+		// 尝试同步查询当前推荐费率（失败不影响主流程）
+		var feeUrl = (isTestnet() ? API_NODES.mempool.testnetBase : API_NODES.mempool.mainnetBase) + "/v1/fees/recommended";
+		var feeReq = global.fetch(feeUrl).then(function (r) {
+			return r.ok ? r.json() : null;
+		}).catch(function () { return null; });
+
+		Promise.all([utxoReq, feeReq]).then(function (results) {
+			var list = results[0];
+			var fees = results[1];
+			prepState.address = addr;
+			prepState.scriptType = spendType;
+			prepState.lastFees = fees;
+			prepState.utxos = Array.isArray(list) ? list.map(function (u) {
+				return {
+					txid: u.txid,
+					vout: u.vout,
+					value: Number(u.value),
+					confirmed: !!(u.status && u.status.confirmed),
+					checked: true
+				};
+			}) : [];
+
+			if (fees && typeof fees.halfHourFee === "number") {
+				var feeRateEl = document.getElementById("txprepfeerate");
+				if (feeRateEl) feeRateEl.value = String(Math.max(1, Math.round(fees.halfHourFee)));
+			}
+
+			renderPrepFees();
+			renderPrepUtxos();
+			updatePrepSummary();
+		}).catch(function (err) {
+			showPrepError("txpreperror", t("txPrepFetchErr") + (err && err.message ? err.message : String(err)));
+		}).then(function () {
+			if (btn) btn.disabled = false;
+			if (btnLabel) btnLabel.textContent = t("txPrepFetchBtn");
+		});
+	}
+
+	function renderPrepFees() {
+		var el = document.getElementById("txprepfees");
+		if (!el) return;
+		var f = prepState.lastFees;
+		if (!f || typeof f.fastestFee !== "number") {
+			el.style.display = "none";
+			el.textContent = "";
+			return;
+		}
+		el.textContent = t("txPrepFeeHint", {
+			fast: f.fastestFee,
+			half: f.halfHourFee,
+			econ: f.economyFee
+		});
+		el.style.display = "block";
+	}
+
+	function renderPrepUtxos() {
+		var box = document.getElementById("txpreputxobox");
+		var listEl = document.getElementById("txpreputxolist");
+		var builder = document.getElementById("txprepbuilder");
+		var billResult = document.getElementById("txprepbillresult");
+		if (!box || !listEl || !builder) return;
+
+		if (billResult) billResult.classList.remove("visible");
+
+		if (!prepState.utxos.length) {
+			box.style.display = "block";
+			listEl.innerHTML = '<div class="tx-prep-empty">' + escapeHtml(t("txPrepNoUtxos")) + "</div>";
+			builder.style.display = "none";
+			return;
+		}
+
+		box.style.display = "block";
+		builder.style.display = "block";
+		listEl.innerHTML = "";
+
+		for (var i = 0; i < prepState.utxos.length; i++) {
+			(function (u, idx) {
+				var item = document.createElement("label");
+				item.className = "tx-utxo-item" + (u.checked ? " is-checked" : "");
+				var btcStr = global.TxSigner.formatSatsToBtc(u.value);
+				var statusBadge = u.confirmed
+					? '<span class="tx-utxo-status ok">' + escapeHtml(t("txPrepConfirmed")) + "</span>"
+					: '<span class="tx-utxo-status pending">' + escapeHtml(t("txPrepUnconfirmed")) + "</span>";
+				item.innerHTML =
+					'<input type="checkbox" class="tx-utxo-check" data-idx="' + idx + '"' + (u.checked ? " checked" : "") + '>' +
+					'<div class="tx-utxo-main">' +
+						'<div class="tx-utxo-top">' +
+							'<strong class="tx-utxo-amt">' + escapeHtml(btcStr) + ' BTC</strong>' +
+							'<span class="tx-utxo-sats">(' + u.value.toLocaleString("en-US") + ' sat)</span>' +
+							statusBadge +
+						'</div>' +
+						'<div class="tx-utxo-sub"><code>' + escapeHtml(shortenStr(u.txid, 14, 12)) + ' #' + u.vout + '</code></div>' +
+					'</div>';
+
+				var chk = item.querySelector(".tx-utxo-check");
+				if (chk) {
+					chk.addEventListener("change", function () {
+						u.checked = !!this.checked;
+						item.classList.toggle("is-checked", u.checked);
+						updatePrepSummary();
+					});
+				}
+				listEl.appendChild(item);
+			})(prepState.utxos[i], i);
+		}
+
+		var outList = document.getElementById("txprepoutlist");
+		if (outList && outList.children.length === 0) {
+			outList.appendChild(createOutputRow({ isPrep: true }));
+			refreshRowIndices();
+		}
+	}
+
+	function collectPrepOutputs() {
+		var outputs = [];
+		var outList = document.getElementById("txprepoutlist");
+		if (!outList || !outList.children) return outputs;
+		for (var i = 0; i < outList.children.length; i++) {
+			var ro = outList.children[i];
+			var addr = ro.querySelector(".tx-out-addr") ? ro.querySelector(".tx-out-addr").value : "";
+			var amtStr = ro.querySelector(".tx-out-amount") ? ro.querySelector(".tx-out-amount").value : "";
+			var sats = global.TxSigner ? global.TxSigner.parseAmountToSats(amtStr, "btc") : null;
+			var type = "P2WPKH";
+			if (addr && global.TxSigner) {
+				try { type = global.TxSigner.addressToScriptPubKey(addr, isTestnet()).type; } catch (e) {}
+			}
+			outputs.push({ row: ro, address: addr, valueSats: sats, type: type });
+		}
+		return outputs;
+	}
+
+	function getSelectedPrepInputs() {
+		var selected = [];
+		for (var i = 0; i < prepState.utxos.length; i++) {
+			if (prepState.utxos[i].checked) {
+				selected.push({
+					txid: prepState.utxos[i].txid,
+					vout: prepState.utxos[i].vout,
+					valueSats: prepState.utxos[i].value,
+					scriptType: prepState.scriptType
+				});
+			}
+		}
+		return selected;
+	}
+
+	function fillPrepRemainingForOutput(targetRow) {
+		if (!global.TxSigner) return;
+		var selected = getSelectedPrepInputs();
+		var outputs = collectPrepOutputs();
+		var totalIn = 0;
+		for (var i = 0; i < selected.length; i++) totalIn += selected[i].valueSats;
+		var otherOut = 0;
+		for (var j = 0; j < outputs.length; j++) {
+			if (outputs[j].row !== targetRow && outputs[j].valueSats !== null) otherOut += outputs[j].valueSats;
+		}
+		var rateEl = document.getElementById("txprepfeerate");
+		var rate = rateEl ? parseFloat(rateEl.value) : 10;
+		if (!isFinite(rate) || rate < 0) rate = 0;
+		var vsize = global.TxSigner.estimateVsize(selected, outputs, true);
+		var rem = totalIn - otherOut - Math.ceil(vsize * rate);
+		var amtInput = targetRow.querySelector(".tx-out-amount");
+		if (amtInput) amtInput.value = global.TxSigner.formatSatsToBtc(rem > 0 ? rem : 0);
+		updatePrepSummary();
+	}
+
+	function updatePrepSummary() {
+		if (!global.TxSigner) return;
+		var inEl = document.getElementById("txprepsumin");
+		var outEl = document.getElementById("txprepsumout");
+		var feeEl = document.getElementById("txprepsumfee");
+		var sizeEl = document.getElementById("txprepsumsize");
+		if (!inEl || !outEl || !feeEl || !sizeEl) return;
+
+		var selected = getSelectedPrepInputs();
+		var outputs = collectPrepOutputs();
+		var totalIn = 0;
+		for (var i = 0; i < selected.length; i++) totalIn += selected[i].valueSats;
+		var totalOut = 0;
+		for (var j = 0; j < outputs.length; j++) {
+			if (outputs[j].valueSats !== null) totalOut += outputs[j].valueSats;
+		}
+		var fee = totalIn - totalOut;
+		var vsize = global.TxSigner.estimateVsize(selected, outputs, true);
+		var rate = (fee >= 0 && vsize > 0) ? (Math.round((fee / vsize) * 10) / 10) : 0;
+
+		inEl.textContent = global.TxSigner.formatSatsToBtc(totalIn) + " BTC";
+		outEl.textContent = global.TxSigner.formatSatsToBtc(totalOut) + " BTC";
+		feeEl.textContent = (fee >= 0 ? "" : "-") + Math.abs(fee).toLocaleString("en-US") + " sat";
+		feeEl.className = "tx-sum-val" + (fee < 0 ? " is-danger" : "");
+		sizeEl.textContent = "~" + vsize + " vB · " + rate + " sat/vB";
+	}
+
+	function handlePrepBuildBill() {
+		showPrepError("txprepbuilderr", "");
+		if (!global.TxSigner) return;
+		var selected = getSelectedPrepInputs();
+		var outputs = collectPrepOutputs();
+		var rbfEl = document.getElementById("txpreprbf");
+
+		try {
+			var bill = global.TxSigner.createUnsignedBill({
+				isTestnet: isTestnet(),
+				fromAddress: prepState.address,
+				rbf: rbfEl ? !!rbfEl.checked : true,
+				inputs: selected,
+				outputs: outputs.map(function (o) {
+					return { address: o.address, valueSats: o.valueSats };
+				})
+			});
+			prepState.lastBillJson = bill.json;
+			renderPrepBillResult(bill.json);
+		} catch (err) {
+			showPrepError("txprepbuilderr", formatError(err));
+		}
+	}
+
+	function renderPrepBillResult(jsonStr) {
+		var area = document.getElementById("txprepbillresult");
+		var jsonEl = document.getElementById("txprepbilljson");
+		var qrBox = document.getElementById("txprepbillqr");
+		var qrMeta = document.getElementById("txprepbillqrmeta");
+		if (!area || !jsonEl) return;
+
+		jsonEl.textContent = jsonStr;
+		if (qrBox && global.QRCodeHelper && typeof global.QRCodeHelper.createDataCanvas === "function") {
+			qrBox.innerHTML = "";
+			var qrInfo = global.QRCodeHelper.createDataCanvas(jsonStr, { maxSize: 250 });
+			if (qrInfo && qrInfo.canvas) {
+				qrBox.appendChild(qrInfo.canvas);
+				if (qrMeta) {
+					qrMeta.textContent = t("txSignedQrMeta", {
+						version: qrInfo.typeNumber,
+						level: qrInfo.errorCorrectLevelName,
+						chars: jsonStr.length
+					});
+					qrMeta.className = "tx-qr-meta";
+				}
+			} else if (qrMeta) {
+				qrMeta.textContent = t("txSignedQrTooLarge", { chars: jsonStr.length });
+				qrMeta.className = "tx-qr-meta warn";
+			}
+		}
+		area.classList.add("visible");
+		resetCopyButtons();
+	}
+
+	// =========================================================================
+	// 步骤 ②：离线确认与签名（支持导入账单 / 折叠手动填写 / 确认单 / 高矿工费硬拦截）
+	// =========================================================================
 	function loadFromBrainWallet(silent) {
 		var wifInput = document.getElementById("txwif");
 		if (!wifInput) return false;
@@ -186,9 +649,7 @@
 			? global.BrainWallet.getLastWallet()
 			: null;
 		if (!wallet || !wallet.privateKeyWif) {
-			if (!silent) {
-				showSignError(t("txNoBrainWalletYet"));
-			}
+			if (!silent) showSignError(t("txNoBrainWalletYet"));
 			return false;
 		}
 		wifInput.value = wallet.privateKeyWif;
@@ -198,7 +659,6 @@
 		return true;
 	}
 
-	// ===== WIF 私钥解析与展示 =====
 	function onWifChanged() {
 		var wifInput = document.getElementById("txwif");
 		var infoBox = document.getElementById("txderivedinfo");
@@ -211,7 +671,7 @@
 			infoBox.innerHTML = "";
 			infoBox.className = "tx-derived-info";
 			infoBox.style.display = "none";
-			syncInputScriptTypes();
+			syncInputScriptTypes(false);
 			updateSummary();
 			return;
 		}
@@ -240,28 +700,28 @@
 			infoBox.textContent = formatError(err);
 		}
 
-		syncInputScriptTypes();
+		syncInputScriptTypes(false);
 		updateSummary();
 	}
 
-	function syncInputScriptTypes() {
+	function syncInputScriptTypes(forceDefault) {
 		var list = document.getElementById("txinputslist");
 		if (!list || !list.querySelectorAll) return;
 		var selects = list.querySelectorAll(".tx-in-type");
 		var forceLegacy = !!(currentKeyInfo && !currentKeyInfo.compressed);
+		var targetType = forceLegacy ? "p2pkh" : "p2wpkh";
+
 		for (var i = 0; i < selects.length; i++) {
 			var sel = selects[i];
 			var segOpt = sel.querySelector ? sel.querySelector('option[value="p2wpkh"]') : null;
-			if (segOpt) {
-				segOpt.disabled = forceLegacy;
-			}
-			if (forceLegacy && sel.value === "p2wpkh") {
-				sel.value = "p2pkh";
+			if (segOpt) segOpt.disabled = forceLegacy;
+			if (forceLegacy || forceDefault) {
+				sel.value = targetType;
 			}
 		}
+		if (forceDefault) updateSummary();
 	}
 
-	// ===== 动态输入 / 输出行管理 =====
 	function createInputRow(defaults) {
 		defaults = defaults || {};
 		var row = document.createElement("div");
@@ -281,7 +741,7 @@
 				'</div>' +
 				'<div class="tx-field tx-span-vout">' +
 					'<label class="tx-sublabel" data-tx-i18n="txInputVout">' + escapeHtml(t("txInputVout")) + '</label>' +
-					'<input type="number" min="0" step="1" class="text-input tx-mono-input tx-in-vout" value="' + escapeHtml(defaults.vout !== undefined ? String(defaults.vout) : "0") + '">' +
+					'<input type="number" min="0" step="1" class="text-input tx-mono-input tx-in-vout" title="' + escapeHtml(t("txInputVoutHint")) + '" value="' + escapeHtml(defaults.vout !== undefined ? String(defaults.vout) : "0") + '">' +
 				'</div>' +
 				'<div class="tx-field tx-span-amt">' +
 					'<label class="tx-sublabel"><span data-tx-i18n="txInputAmount">' + escapeHtml(t("txInputAmount")) + '</span> (<span class="tx-unit-tag">' + unitTag + '</span>)</label>' +
@@ -315,112 +775,18 @@
 		return row;
 	}
 
-	function createOutputRow(defaults) {
-		defaults = defaults || {};
-		var row = document.createElement("div");
-		row.className = "tx-item-card tx-output-row";
-		var unitTag = (currentUnit === "sat") ? "sat" : "BTC";
-
-		row.innerHTML =
-			'<div class="tx-item-top">' +
-				'<div class="tx-item-title-wrap">' +
-					'<span class="tx-item-index"></span>' +
-					'<span class="tx-addr-type-tag" style="display: none;"></span>' +
-				'</div>' +
-				'<button type="button" class="btn btn-ghost-danger tx-remove-btn">' + escapeHtml(t("txRemoveRow")) + '</button>' +
-			'</div>' +
-			'<div class="tx-grid-out">' +
-				'<div class="tx-field tx-span-addr">' +
-					'<label class="tx-sublabel" data-tx-i18n="txOutputAddress">' + escapeHtml(t("txOutputAddress")) + '</label>' +
-					'<input type="text" class="text-input tx-mono-input tx-out-addr" autocomplete="off" spellcheck="false" placeholder="' + escapeHtml(t("txOutputAddressPlaceholder")) + '" value="' + escapeHtml(defaults.address || "") + '">' +
-				'</div>' +
-				'<div class="tx-field tx-span-outamt">' +
-					'<div class="tx-sublabel-row">' +
-						'<label class="tx-sublabel"><span data-tx-i18n="txOutputAmount">' + escapeHtml(t("txOutputAmount")) + '</span> (<span class="tx-unit-tag">' + unitTag + '</span>)</label>' +
-						'<button type="button" class="btn btn-mini tx-fill-rem-btn">' + escapeHtml(t("txFillRemaining")) + '</button>' +
-					'</div>' +
-					'<input type="text" inputmode="decimal" class="text-input tx-mono-input tx-out-amount" autocomplete="off" placeholder="' + (currentUnit === "sat" ? "90000" : "0.0009") + '" value="' + escapeHtml(defaults.amount || "") + '">' +
-				'</div>' +
-			'</div>';
-
-		var addrInput = row.querySelector(".tx-out-addr");
-		var amtInput = row.querySelector(".tx-out-amount");
-		var fillBtn = row.querySelector(".tx-fill-rem-btn");
-		var rmBtn = row.querySelector(".tx-remove-btn");
-
-		if (addrInput) {
-			addrInput.addEventListener("input", function () {
-				updateOutputAddrTag(row);
-				updateSummary();
-			});
-		}
-		if (amtInput) {
-			amtInput.addEventListener("input", updateSummary);
-		}
-		if (fillBtn) {
-			fillBtn.addEventListener("click", function () {
-				fillRemainingForOutput(row);
-			});
-		}
-		if (rmBtn) {
-			rmBtn.addEventListener("click", function () {
-				var list = document.getElementById("txoutputslist");
-				if (list && list.children.length > 1) {
-					list.removeChild(row);
-					refreshRowIndices();
-					updateSummary();
-				}
-			});
-		}
-
-		updateOutputAddrTag(row);
-		return row;
-	}
-
-	function updateOutputAddrTag(row) {
-		var addrInput = row.querySelector(".tx-out-addr");
-		var tag = row.querySelector(".tx-addr-type-tag");
-		if (!addrInput || !tag || !global.TxSigner) return;
-		var val = String(addrInput.value || "").trim();
-		if (!val) {
-			tag.style.display = "none";
-			tag.textContent = "";
-			tag.className = "tx-addr-type-tag";
-			return;
-		}
-		try {
-			var info = global.TxSigner.addressToScriptPubKey(val, isTestnet());
-			tag.textContent = info.type;
-			tag.className = "tx-addr-type-tag valid";
-			tag.style.display = "inline-block";
-		} catch (e) {
-			tag.textContent = "!";
-			tag.className = "tx-addr-type-tag invalid";
-			tag.style.display = "inline-block";
-		}
-	}
-
 	function refreshRowIndices() {
-		var inList = document.getElementById("txinputslist");
-		if (inList && inList.children) {
-			var inCount = inList.children.length;
-			for (var i = 0; i < inCount; i++) {
-				var r = inList.children[i];
+		var listIds = ["txinputslist", "txoutputslist", "txprepoutlist"];
+		for (var l = 0; l < listIds.length; l++) {
+			var list = document.getElementById(listIds[l]);
+			if (!list || !list.children) continue;
+			var count = list.children.length;
+			for (var i = 0; i < count; i++) {
+				var r = list.children[i];
 				var idxEl = r.querySelector(".tx-item-index");
 				if (idxEl) idxEl.textContent = "#" + (i + 1);
 				var rm = r.querySelector(".tx-remove-btn");
-				if (rm) rm.style.display = (inCount > 1) ? "inline-flex" : "none";
-			}
-		}
-		var outList = document.getElementById("txoutputslist");
-		if (outList && outList.children) {
-			var outCount = outList.children.length;
-			for (var j = 0; j < outCount; j++) {
-				var ro = outList.children[j];
-				var idxO = ro.querySelector(".tx-item-index");
-				if (idxO) idxO.textContent = "#" + (j + 1);
-				var rmo = ro.querySelector(".tx-remove-btn");
-				if (rmo) rmo.style.display = (outCount > 1) ? "inline-flex" : "none";
+				if (rm) rm.style.display = (count > 1) ? "inline-flex" : "none";
 			}
 		}
 	}
@@ -436,13 +802,7 @@
 				var amtStr = r.querySelector(".tx-in-amount") ? r.querySelector(".tx-in-amount").value : "";
 				var st = r.querySelector(".tx-in-type") ? r.querySelector(".tx-in-type").value : "p2wpkh";
 				var sats = global.TxSigner ? global.TxSigner.parseAmountToSats(amtStr, currentUnit) : null;
-				inputs.push({
-					row: r,
-					txid: txid,
-					vout: vout,
-					valueSats: sats,
-					scriptType: st
-				});
+				inputs.push({ row: r, txid: txid, vout: vout, valueSats: sats, scriptType: st });
 			}
 		}
 
@@ -456,20 +816,16 @@
 				var oSats = global.TxSigner ? global.TxSigner.parseAmountToSats(oAmtStr, currentUnit) : null;
 				var addrType = "P2WPKH";
 				var dustLimit = 546;
+				var addrValid = false;
 				if (addr && global.TxSigner) {
 					try {
 						var decoded = global.TxSigner.addressToScriptPubKey(addr, isTestnet());
 						addrType = decoded.type;
 						dustLimit = decoded.dustLimit;
-					} catch (e) { /* ignore live typing errors */ }
+						addrValid = true;
+					} catch (e) {}
 				}
-				outputs.push({
-					row: ro,
-					address: addr,
-					valueSats: oSats,
-					type: addrType,
-					dustLimit: dustLimit
-				});
+				outputs.push({ row: ro, address: addr.trim(), valueSats: oSats, type: addrType, dustLimit: dustLimit, addrValid: addrValid });
 			}
 		}
 		return { inputs: inputs, outputs: outputs };
@@ -506,39 +862,21 @@
 		updateSummary();
 	}
 
-	function addChangeOutput() {
-		var outList = document.getElementById("txoutputslist");
-		if (!outList) return;
-		var changeAddr = "";
-		if (currentKeyInfo) {
-			changeAddr = (currentKeyInfo.compressed && currentKeyInfo.p2wpkhAddress)
-				? currentKeyInfo.p2wpkhAddress
-				: currentKeyInfo.p2pkhAddress;
-		}
-		var row = createOutputRow({ address: changeAddr });
-		outList.appendChild(row);
-		refreshRowIndices();
-		fillRemainingForOutput(row);
-	}
-
 	function setUnit(newUnit) {
 		if (newUnit !== "btc" && newUnit !== "sat") return;
 		if (newUnit === currentUnit) return;
 		var oldUnit = currentUnit;
 
-		// 转换已有输入框的金额数值，保持精确聪值不变
-		var amountInputs = document.querySelectorAll ? document.querySelectorAll("#txarea .tx-in-amount, #txarea .tx-out-amount") : [];
+		var amountInputs = document.querySelectorAll ? document.querySelectorAll("#txpanelsign .tx-in-amount, #txpanelsign .tx-out-amount") : [];
 		currentUnit = newUnit;
 		for (var i = 0; i < amountInputs.length; i++) {
 			var inp = amountInputs[i];
 			var sats = global.TxSigner ? global.TxSigner.parseAmountToSats(inp.value, oldUnit) : null;
-			if (sats !== null) {
-				inp.value = formatSatsForInput(sats);
-			}
+			if (sats !== null) inp.value = formatSatsForInput(sats);
 			inp.setAttribute("placeholder", newUnit === "sat" ? "100000" : "0.001");
 		}
 
-		var unitTags = document.querySelectorAll ? document.querySelectorAll("#txarea .tx-unit-tag") : [];
+		var unitTags = document.querySelectorAll ? document.querySelectorAll("#txpanelsign .tx-unit-tag") : [];
 		for (var j = 0; j < unitTags.length; j++) {
 			unitTags[j].textContent = (newUnit === "sat") ? "sat" : "BTC";
 		}
@@ -556,7 +894,165 @@
 		updateSummary();
 	}
 
-	// ===== 实时交易汇总与安全告警 =====
+	// 导入待签名账单 JSON -> 填充表单 + 展示人性化转账确认单
+	function importBillJson(jsonStr) {
+		var statusEl = document.getElementById("tximportstatus");
+		var inputEl = document.getElementById("tximportbillinput");
+		if (inputEl && jsonStr !== undefined) {
+			inputEl.value = jsonStr;
+		}
+		var text = inputEl ? String(inputEl.value || "").trim() : String(jsonStr || "").trim();
+		if (!global.TxSigner) return false;
+
+		try {
+			var bill = global.TxSigner.parseUnsignedBill(text, isTestnet());
+			importedFromAddress = bill.fromAddress || "";
+
+			var inList = document.getElementById("txinputslist");
+			if (inList) {
+				inList.innerHTML = "";
+				for (var i = 0; i < bill.inputs.length; i++) {
+					var bi = bill.inputs[i];
+					inList.appendChild(createInputRow({
+						txid: bi.txid,
+						vout: bi.vout,
+						amount: formatSatsForInput(bi.valueSats),
+						scriptType: bi.scriptType
+					}));
+				}
+			}
+
+			var outList = document.getElementById("txoutputslist");
+			if (outList) {
+				outList.innerHTML = "";
+				for (var j = 0; j < bill.outputs.length; j++) {
+					var bo = bill.outputs[j];
+					outList.appendChild(createOutputRow({
+						isPrep: false,
+						address: bo.address,
+						amount: formatSatsForInput(bo.valueSats)
+					}));
+				}
+			}
+
+			var rbfEl = document.getElementById("txrbf");
+			if (rbfEl) rbfEl.checked = !!bill.rbf;
+
+			refreshRowIndices();
+			syncInputScriptTypes(false);
+			setManualDrawerOpen(false);
+			clearSignError();
+			hideSignedResult();
+			updateSummary();
+
+			if (statusEl) {
+				statusEl.textContent = t("txImportSuccess");
+				statusEl.className = "tx-import-status ok";
+				statusEl.style.display = "block";
+			}
+			return true;
+		} catch (err) {
+			if (statusEl) {
+				statusEl.textContent = formatError(err);
+				statusEl.className = "tx-import-status err";
+				statusEl.style.display = "block";
+			}
+			return false;
+		}
+	}
+
+	function clearImportedBill() {
+		importedFromAddress = "";
+		var inputEl = document.getElementById("tximportbillinput");
+		if (inputEl) inputEl.value = "";
+		var statusEl = document.getElementById("tximportstatus");
+		if (statusEl) {
+			statusEl.textContent = "";
+			statusEl.style.display = "none";
+		}
+		var inList = document.getElementById("txinputslist");
+		if (inList) {
+			inList.innerHTML = "";
+			inList.appendChild(createInputRow());
+		}
+		var outList = document.getElementById("txoutputslist");
+		if (outList) {
+			outList.innerHTML = "";
+			outList.appendChild(createOutputRow({ isPrep: false }));
+		}
+		refreshRowIndices();
+		updateSummary();
+	}
+
+	// 渲染银行转账风格确认卡片
+	function renderConfirmCard(rows, totalIn, totalOut, fee, estVsize, estRate) {
+		var card = document.getElementById("txconfirmcard");
+		if (!card || !global.TxSigner) return;
+
+		var validInputs = rows.inputs.filter(function (x) { return x.valueSats !== null && x.valueSats > 0; });
+		var validOutputs = rows.outputs.filter(function (x) { return x.address && x.valueSats !== null && x.valueSats > 0; });
+
+		if (validInputs.length === 0 && validOutputs.length === 0) {
+			card.style.display = "none";
+			card.innerHTML = "";
+			return;
+		}
+
+		var html = '<div class="tx-confirm-title">' + escapeHtml(t("txConfirmCardTitle")) + "</div>";
+
+		if (importedFromAddress && currentKeyInfo) {
+			var matched = (importedFromAddress === currentKeyInfo.p2wpkhAddress || importedFromAddress === currentKeyInfo.p2pkhAddress);
+			html += '<div class="tx-confirm-match ' + (matched ? "ok" : "warn") + '">' +
+				escapeHtml(matched ? t("txConfirmAddrMatch") : t("txConfirmAddrMismatch", { billAddr: importedFromAddress })) +
+			"</div>";
+		}
+
+		html += '<div class="tx-confirm-rows">';
+		html += '<div class="tx-confirm-row">' +
+			'<span class="tx-confirm-k">' + escapeHtml(t("txConfirmSpend")) + '</span>' +
+			'<div class="tx-confirm-v">' +
+				'<strong>' + escapeHtml(global.TxSigner.formatSatsToBtc(totalIn)) + ' BTC</strong>' +
+				'<span class="tx-confirm-sub">(' + escapeHtml(t("txConfirmSpendSub", { count: validInputs.length })) + ')</span>' +
+			'</div>' +
+		'</div>';
+
+		html += '<div class="tx-confirm-row tx-confirm-row-outs">' +
+			'<span class="tx-confirm-k">' + escapeHtml(t("txConfirmOutputs")) + '</span>' +
+			'<div class="tx-confirm-out-list">';
+		for (var i = 0; i < validOutputs.length; i++) {
+			var o = validOutputs[i];
+			html += '<div class="tx-confirm-out-item">' +
+				'<code class="tx-confirm-addr">' + escapeHtml(o.address) + '</code>' +
+				'<strong class="tx-confirm-out-amt">' + escapeHtml(global.TxSigner.formatSatsToBtc(o.valueSats)) + ' BTC</strong>' +
+			'</div>';
+		}
+		html += '</div></div>';
+
+		html += '<div class="tx-confirm-row">' +
+			'<span class="tx-confirm-k">' + escapeHtml(t("txConfirmFee")) + '</span>' +
+			'<div class="tx-confirm-v">' +
+				'<strong class="' + (fee < 0 ? "is-danger" : "") + '">' + (fee >= 0 ? "" : "-") + Math.abs(fee).toLocaleString("en-US") + ' sat</strong>' +
+				'<span class="tx-confirm-sub">(' + escapeHtml(global.TxSigner.formatSatsToBtc(Math.max(0, fee))) + ' BTC · ~' + estRate + ' sat/vB)</span>' +
+			'</div>' +
+		'</div>';
+		html += "</div>";
+
+		card.innerHTML = html;
+		card.style.display = "block";
+	}
+
+	function syncSignButtonLock() {
+		var signBtn = document.getElementById("txsignbtn");
+		var ackBox = document.getElementById("txhighfeeack");
+		if (!signBtn) return;
+		if (highFeeBlocked && (!ackBox || !ackBox.checked)) {
+			signBtn.disabled = true;
+		} else {
+			signBtn.disabled = false;
+		}
+	}
+
+	// 实时汇总 + 地址复用提醒 + 粉尘提醒 + 高矿工费红色防呆拦截条
 	function updateSummary() {
 		if (!global.TxSigner) return;
 		var inEl = document.getElementById("txsuminput");
@@ -564,6 +1060,10 @@
 		var feeEl = document.getElementById("txsumfee");
 		var sizeEl = document.getElementById("txsumsize");
 		var warnEl = document.getElementById("txsafetywarn");
+		var reuseEl = document.getElementById("txreusewarn");
+		var gateEl = document.getElementById("txhighfeegate");
+		var gateMsg = document.getElementById("txhighfeemsg");
+		var ackBox = document.getElementById("txhighfeeack");
 		if (!inEl || !outEl || !feeEl || !sizeEl) return;
 
 		var rows = collectUiRows();
@@ -573,12 +1073,16 @@
 		}
 		var totalOut = 0;
 		var hasDust = false;
+		var hasReuse = false;
 		for (var j = 0; j < rows.outputs.length; j++) {
 			var o = rows.outputs[j];
 			if (o.valueSats !== null) {
 				totalOut += o.valueSats;
-				if (o.valueSats > 0 && o.valueSats < o.dustLimit) {
-					hasDust = true;
+				if (o.valueSats > 0 && o.valueSats < o.dustLimit) hasDust = true;
+			}
+			if (currentKeyInfo && o.address) {
+				if (o.address === currentKeyInfo.p2wpkhAddress || o.address === currentKeyInfo.p2pkhAddress) {
+					hasReuse = true;
 				}
 			}
 		}
@@ -599,13 +1103,22 @@
 		feeEl.className = "tx-sum-val" + (fee < 0 ? " is-danger" : "");
 		sizeEl.textContent = "~" + estVsize + " vB · " + estRate + " sat/vB";
 
+		renderConfirmCard(rows, totalIn, totalOut, fee, estVsize, estRate);
+
+		if (reuseEl) {
+			if (hasReuse) {
+				reuseEl.textContent = t("txWarnAddressReuse");
+				reuseEl.style.display = "block";
+			} else {
+				reuseEl.textContent = "";
+				reuseEl.style.display = "none";
+			}
+		}
+
 		if (warnEl) {
 			var warnings = [];
 			if (totalIn > 0 && fee < 0) {
 				warnings.push(t("txWarnInsufficient", { diff: Math.abs(fee).toLocaleString("en-US") }));
-			} else if (totalIn > 0 && totalOut > 0 && (fee > 100000 || (fee / totalIn) > 0.1)) {
-				var pct = Math.round((fee / totalIn) * 1000) / 10;
-				warnings.push(t("txWarnHighFee", { fee: fee.toLocaleString("en-US"), pct: pct }));
 			}
 			if (hasDust) {
 				warnings.push(t("txWarnDust"));
@@ -618,6 +1131,35 @@
 				warnEl.style.display = "none";
 			}
 		}
+
+		// 防呆拦截条件：矿工费 > 转出总额 5% 或 费率 > 100 sat/vB（或 > 100,000 sat）
+		var feePctOfOut = (totalOut > 0 && fee > 0) ? (fee / totalOut) * 100 : 0;
+		var isHighFee = (totalIn > 0 && totalOut > 0 && fee > 0) &&
+			(feePctOfOut > 5 || estRate > 100 || fee > 100000);
+
+		var sigKey = totalIn + ":" + totalOut + ":" + fee;
+		if (isHighFee) {
+			if (sigKey !== lastHighFeeSig && ackBox) {
+				ackBox.checked = false;
+			}
+			lastHighFeeSig = sigKey;
+			highFeeBlocked = true;
+			if (gateEl && gateMsg) {
+				gateMsg.textContent = t("txWarnHighFee", {
+					fee: fee.toLocaleString("en-US"),
+					pct: Math.round(feePctOfOut * 10) / 10,
+					rate: estRate
+				});
+				gateEl.style.display = "block";
+			}
+		} else {
+			highFeeBlocked = false;
+			lastHighFeeSig = "";
+			if (ackBox) ackBox.checked = false;
+			if (gateEl) gateEl.style.display = "none";
+		}
+
+		syncSignButtonLock();
 	}
 
 	function showSignError(msg) {
@@ -634,10 +1176,13 @@
 		errEl.style.display = "none";
 	}
 
-	// ===== 执行离线签名 =====
 	function handleSign() {
 		clearSignError();
 		if (!global.TxSigner) return;
+		var ackBox = document.getElementById("txhighfeeack");
+		if (highFeeBlocked && (!ackBox || !ackBox.checked)) {
+			return;
+		}
 
 		var wifInput = document.getElementById("txwif");
 		var rbfCheckbox = document.getElementById("txrbf");
@@ -719,16 +1264,13 @@
 	function hideSignedResult() {
 		var area = document.getElementById("txresultarea");
 		if (area) area.classList.remove("visible");
-		var txidEl = document.getElementById("txsignedtxid");
-		if (txidEl) txidEl.textContent = "";
-		var hexEl = document.getElementById("txsignedhex");
-		if (hexEl) hexEl.textContent = "";
-		var metaEl = document.getElementById("txsignedmeta");
-		if (metaEl) metaEl.textContent = "";
+		var ids = ["txsignedtxid", "txsignedhex", "txsignedmeta", "txsignedqrmeta"];
+		for (var i = 0; i < ids.length; i++) {
+			var el = document.getElementById(ids[i]);
+			if (el) el.textContent = "";
+		}
 		var qrBox = document.getElementById("txsignedqr");
 		if (qrBox) qrBox.innerHTML = "";
-		var qrMetaEl = document.getElementById("txsignedqrmeta");
-		if (qrMetaEl) qrMetaEl.textContent = "";
 	}
 
 	function clearSignForm() {
@@ -736,6 +1278,9 @@
 		lastSignedResult = null;
 		loadedFromBrainNotice = false;
 		currentKeyInfo = null;
+		importedFromAddress = "";
+		highFeeBlocked = false;
+		lastHighFeeSig = "";
 		hideSignedResult();
 
 		var wifInput = document.getElementById("txwif");
@@ -750,6 +1295,15 @@
 			infoBox.innerHTML = "";
 			infoBox.style.display = "none";
 		}
+		var impIn = document.getElementById("tximportbillinput");
+		if (impIn) impIn.value = "";
+		var impSt = document.getElementById("tximportstatus");
+		if (impSt) {
+			impSt.textContent = "";
+			impSt.style.display = "none";
+		}
+		var ackBox = document.getElementById("txhighfeeack");
+		if (ackBox) ackBox.checked = false;
 
 		var inList = document.getElementById("txinputslist");
 		if (inList) {
@@ -759,30 +1313,39 @@
 		var outList = document.getElementById("txoutputslist");
 		if (outList) {
 			outList.innerHTML = "";
-			outList.appendChild(createOutputRow());
+			outList.appendChild(createOutputRow({ isPrep: false }));
 		}
 		refreshRowIndices();
 		updateSummary();
 	}
 
-	// ===== 链上广播区（离线预解析 + 主动点击广播）=====
-	function updateBroadcastEnvNotice() {
-		var envEl = document.getElementById("txbroadcastenv");
-		if (envEl) {
-			var offline = (global.location && global.location.protocol === "file:") ||
-				(global.navigator && global.navigator.onLine === false);
-			envEl.textContent = offline ? t("txBroadcastEnvOffline") : t("txBroadcastEnvOnline");
-			envEl.className = "tx-broadcast-env " + (offline ? "is-offline" : "is-online");
+	// =========================================================================
+	// 步骤 ③：链上广播（仅联网设备 · 离线预解析 + 主动广播）
+	// =========================================================================
+	function updateEnvNotices() {
+		var offline = (global.location && global.location.protocol === "file:") ||
+			(global.navigator && global.navigator.onLine === false);
+
+		var prepEnv = document.getElementById("txprepenv");
+		if (prepEnv) {
+			prepEnv.textContent = offline ? t("txPrepEnvOffline") : t("txPrepEnvOnline");
+			prepEnv.className = "tx-broadcast-env " + (offline ? "is-offline" : "is-online");
+		}
+
+		var broadEnv = document.getElementById("txbroadcastenv");
+		if (broadEnv) {
+			broadEnv.textContent = offline ? t("txBroadcastEnvOffline") : t("txBroadcastEnvOnline");
+			broadEnv.className = "tx-broadcast-env " + (offline ? "is-offline" : "is-online");
 		}
 
 		var mempoolLink = document.getElementById("txlinkmempool");
 		var blockstreamLink = document.getElementById("txlinkblockstream");
 		var test = isTestnet();
 		if (mempoolLink) {
-			mempoolLink.setAttribute("href", test ? BROADCAST_NODES.mempool.testnetPush : BROADCAST_NODES.mempool.mainnetPush);
+			mempoolLink.setAttribute("href", test ? API_NODES.mempool.testnetPush : API_NODES.mempool.mainnetPush);
 		}
 		if (blockstreamLink) {
-			blockstreamLink.setAttribute("href", test ? BROADCAST_NODES.blockstream.testnetPush : BROADCAST_NODES.blockstream.mainnetPush);
+			blockstreamLink.setAttribute("href", test ? API_NODES.blockstream.testnetPush : API_NODES.blockstream.mainnetPush);
 		}
 	}
 
@@ -834,7 +1397,7 @@
 		}
 		box.style.display = "block";
 		if (lastBroadcastState.ok) {
-			var node = BROADCAST_NODES[lastBroadcastState.nodeKey] || BROADCAST_NODES.mempool;
+			var node = API_NODES[lastBroadcastState.nodeKey] || API_NODES.mempool;
 			var explorerBase = isTestnet() ? node.testnetExplorer : node.mainnetExplorer;
 			var explorerUrl = explorerBase + encodeURIComponent(lastBroadcastState.txid);
 			box.className = "tx-broadcast-result success";
@@ -864,7 +1427,6 @@
 			return;
 		}
 
-		// 广播前本地校验 Hex 格式
 		if (global.TxSigner) {
 			try {
 				global.TxSigner.inspectRawTx(rawHex);
@@ -875,9 +1437,9 @@
 			}
 		}
 
-		var nodeKey = (nodeSelect && BROADCAST_NODES[nodeSelect.value]) ? nodeSelect.value : "mempool";
-		var node = BROADCAST_NODES[nodeKey];
-		var apiUrl = isTestnet() ? node.testnetApi : node.mainnetApi;
+		var nodeKey = (nodeSelect && API_NODES[nodeSelect.value]) ? nodeSelect.value : "mempool";
+		var node = API_NODES[nodeKey];
+		var apiUrl = (isTestnet() ? node.testnetBase : node.mainnetBase) + "/tx";
 
 		if (btn) btn.disabled = true;
 		if (btnLabel) btnLabel.textContent = t("txBroadcasting");
@@ -915,67 +1477,58 @@
 		var txArea = document.getElementById("txarea");
 		if (!txArea) return;
 
-		// 更新动态行内的标签与占位符
-		var inList = document.getElementById("txinputslist");
-		if (inList && inList.querySelectorAll) {
-			var subLabels = inList.querySelectorAll("[data-tx-i18n]");
-			for (var i = 0; i < subLabels.length; i++) {
-				subLabels[i].textContent = t(subLabels[i].getAttribute("data-tx-i18n"));
-			}
-			var txidInputs = inList.querySelectorAll(".tx-in-txid");
-			for (var j = 0; j < txidInputs.length; j++) {
-				txidInputs[j].setAttribute("placeholder", t("txInputTxidPlaceholder"));
-			}
-			var selects = inList.querySelectorAll(".tx-in-type");
-			for (var k = 0; k < selects.length; k++) {
-				var opt1 = selects[k].querySelector('option[value="p2wpkh"]');
-				var opt2 = selects[k].querySelector('option[value="p2pkh"]');
-				if (opt1) opt1.textContent = t("txTypeP2wpkh");
-				if (opt2) opt2.textContent = t("txTypeP2pkh");
-			}
-			var rmBtns = inList.querySelectorAll(".tx-remove-btn");
-			for (var r = 0; r < rmBtns.length; r++) rmBtns[r].textContent = t("txRemoveRow");
+		var dynamicLabels = txArea.querySelectorAll ? txArea.querySelectorAll("[data-tx-i18n]") : [];
+		for (var i = 0; i < dynamicLabels.length; i++) {
+			dynamicLabels[i].textContent = t(dynamicLabels[i].getAttribute("data-tx-i18n"));
 		}
 
-		var outList = document.getElementById("txoutputslist");
-		if (outList && outList.querySelectorAll) {
-			var oSubLabels = outList.querySelectorAll("[data-tx-i18n]");
-			for (var a = 0; a < oSubLabels.length; a++) {
-				oSubLabels[a].textContent = t(oSubLabels[a].getAttribute("data-tx-i18n"));
-			}
-			var addrInputs = outList.querySelectorAll(".tx-out-addr");
-			for (var b = 0; b < addrInputs.length; b++) {
-				addrInputs[b].setAttribute("placeholder", t("txOutputAddressPlaceholder"));
-			}
-			var fillBtns = outList.querySelectorAll(".tx-fill-rem-btn");
-			for (var c = 0; c < fillBtns.length; c++) fillBtns[c].textContent = t("txFillRemaining");
-			var oRmBtns = outList.querySelectorAll(".tx-remove-btn");
-			for (var d = 0; d < oRmBtns.length; d++) oRmBtns[d].textContent = t("txRemoveRow");
+		var txidInputs = txArea.querySelectorAll ? txArea.querySelectorAll(".tx-in-txid") : [];
+		for (var j = 0; j < txidInputs.length; j++) {
+			txidInputs[j].setAttribute("placeholder", t("txInputTxidPlaceholder"));
 		}
+
+		var voutInputs = txArea.querySelectorAll ? txArea.querySelectorAll(".tx-in-vout") : [];
+		for (var v = 0; v < voutInputs.length; v++) {
+			voutInputs[v].setAttribute("title", t("txInputVoutHint"));
+		}
+
+		var selects = txArea.querySelectorAll ? txArea.querySelectorAll(".tx-in-type") : [];
+		for (var k = 0; k < selects.length; k++) {
+			var opt1 = selects[k].querySelector('option[value="p2wpkh"]');
+			var opt2 = selects[k].querySelector('option[value="p2pkh"]');
+			if (opt1) opt1.textContent = t("txTypeP2wpkh");
+			if (opt2) opt2.textContent = t("txTypeP2pkh");
+		}
+
+		var addrInputs = txArea.querySelectorAll ? txArea.querySelectorAll(".tx-out-addr") : [];
+		for (var b = 0; b < addrInputs.length; b++) {
+			addrInputs[b].setAttribute("placeholder", t("txOutputAddressPlaceholder"));
+		}
+
+		var fillBtns = txArea.querySelectorAll ? txArea.querySelectorAll(".tx-fill-rem-btn") : [];
+		for (var c = 0; c < fillBtns.length; c++) fillBtns[c].textContent = t("txFillRemaining");
+
+		var rmBtns = txArea.querySelectorAll ? txArea.querySelectorAll(".tx-remove-btn") : [];
+		for (var d = 0; d < rmBtns.length; d++) rmBtns[d].textContent = t("txRemoveRow");
 
 		onWifChanged();
 		updateSummary();
-		if (lastSignedResult) {
-			renderSignedResult(lastSignedResult);
-		}
-		updateBroadcastEnvNotice();
+		renderPrepFees();
+		if (prepState.utxos.length) renderPrepUtxos();
+		updatePrepSummary();
+		if (prepState.lastBillJson) renderPrepBillResult(prepState.lastBillJson);
+		if (lastSignedResult) renderSignedResult(lastSignedResult);
+		updateEnvNotices();
 		updateBroadcastPreview();
 		renderBroadcastResult();
 		resetCopyButtons();
-	}
-
-	function escapeHtml(str) {
-		return String(str)
-			.replace(/&/g, "&amp;")
-			.replace(/</g, "&lt;")
-			.replace(/>/g, "&gt;")
-			.replace(/"/g, "&quot;");
 	}
 
 	function init() {
 		var txArea = document.getElementById("txarea");
 		if (!txArea) return;
 
+		// 顶部标签页
 		var tabBrain = document.getElementById("tabbrainwallet");
 		var tabTx = document.getElementById("tabtxsigner");
 		if (tabBrain) tabBrain.addEventListener("click", function () { switchTab("brain"); });
@@ -985,16 +1538,68 @@
 		if (useForSignBtn) {
 			useForSignBtn.addEventListener("click", function () {
 				switchTab("tx");
+				switchStep("sign");
 				loadFromBrainWallet(false);
 			});
 		}
 
-		var loadWifBtn = document.getElementById("txloadbrainwif");
-		if (loadWifBtn) {
-			loadWifBtn.addEventListener("click", function () {
-				loadFromBrainWallet(false);
+		// 三步切换
+		var stepPrepBtn = document.getElementById("txstepbtnprep");
+		var stepSignBtn = document.getElementById("txstepbtnsign");
+		var stepBroadBtn = document.getElementById("txstepbtnbroad");
+		if (stepPrepBtn) stepPrepBtn.addEventListener("click", function () { switchStep("prep"); });
+		if (stepSignBtn) stepSignBtn.addEventListener("click", function () { switchStep("sign"); });
+		if (stepBroadBtn) stepBroadBtn.addEventListener("click", function () { switchStep("broad"); });
+
+		// 步骤 ① 事件
+		var prepFetchBtn = document.getElementById("txprepfetchbtn");
+		if (prepFetchBtn) prepFetchBtn.addEventListener("click", handlePrepFetch);
+
+		var prepSelectAll = document.getElementById("txprepselectall");
+		if (prepSelectAll) {
+			prepSelectAll.addEventListener("click", function () {
+				for (var i = 0; i < prepState.utxos.length; i++) prepState.utxos[i].checked = true;
+				renderPrepUtxos();
+				updatePrepSummary();
 			});
 		}
+
+		var prepOutList = document.getElementById("txprepoutlist");
+		if (prepOutList) {
+			prepOutList.innerHTML = "";
+			prepOutList.appendChild(createOutputRow({ isPrep: true }));
+		}
+		var prepAddOut = document.getElementById("txprepaddout");
+		if (prepAddOut && prepOutList) {
+			prepAddOut.addEventListener("click", function () {
+				prepOutList.appendChild(createOutputRow({ isPrep: true }));
+				refreshRowIndices();
+				updatePrepSummary();
+			});
+		}
+		var prepBuildBtn = document.getElementById("txprepbuildbtn");
+		if (prepBuildBtn) prepBuildBtn.addEventListener("click", handlePrepBuildBill);
+
+		var prepCopyBill = document.getElementById("txprepcopybill");
+		if (prepCopyBill) {
+			prepCopyBill.addEventListener("click", function () {
+				var el = document.getElementById("txprepbilljson");
+				if (el) copyText((el.textContent || "").trim(), prepCopyBill);
+			});
+		}
+		var prepSendToSign = document.getElementById("txprepsendtosign");
+		if (prepSendToSign) {
+			prepSendToSign.addEventListener("click", function () {
+				if (prepState.lastBillJson) {
+					switchStep("sign");
+					importBillJson(prepState.lastBillJson);
+				}
+			});
+		}
+
+		// 步骤 ② 事件
+		var loadWifBtn = document.getElementById("txloadbrainwif");
+		if (loadWifBtn) loadWifBtn.addEventListener("click", function () { loadFromBrainWallet(false); });
 
 		var wifInput = document.getElementById("txwif");
 		if (wifInput) {
@@ -1012,43 +1617,92 @@
 			});
 		}
 
+		var impBtn = document.getElementById("tximportbillbtn");
+		if (impBtn) impBtn.addEventListener("click", function () { importBillJson(); });
+
+		var impClear = document.getElementById("tximportclearbtn");
+		if (impClear) impClear.addEventListener("click", clearImportedBill);
+
+		// 粘贴即自动尝试解析合法 JSON 账单
+		var impInput = document.getElementById("tximportbillinput");
+		if (impInput) {
+			impInput.addEventListener("paste", function () {
+				if (global.setTimeout) {
+					global.setTimeout(function () {
+						var v = String(impInput.value || "").trim();
+						if (v.charAt(0) === "{" && v.indexOf('"bbw-tx"') !== -1) {
+							importBillJson(v);
+						}
+					}, 30);
+				}
+			});
+		}
+
+		var manualToggle = document.getElementById("txmanualtoggle");
+		if (manualToggle) {
+			manualToggle.addEventListener("click", function () {
+				var isOpen = manualToggle.getAttribute("aria-expanded") === "true";
+				setManualDrawerOpen(!isOpen);
+			});
+		}
+
+		var helpBtn = document.getElementById("txmanualhelpbtn");
+		if (helpBtn) helpBtn.addEventListener("click", openHelpModal);
+		var helpCloseX = document.getElementById("txhelpclosex");
+		if (helpCloseX) helpCloseX.addEventListener("click", closeHelpModal);
+		var helpCloseBtn = document.getElementById("txhelpclosebtn");
+		if (helpCloseBtn) helpCloseBtn.addEventListener("click", closeHelpModal);
+		var helpModal = document.getElementById("txhelpmodal");
+		if (helpModal) {
+			helpModal.addEventListener("click", function (ev) {
+				if (ev.target === helpModal) closeHelpModal();
+			});
+		}
+		if (document.addEventListener) {
+			document.addEventListener("keydown", function (ev) {
+				if (ev.key === "Escape") closeHelpModal();
+			});
+		}
+
+		var syncTypeBtn = document.getElementById("txsyncaddrtype");
+		if (syncTypeBtn) syncTypeBtn.addEventListener("click", function () { syncInputScriptTypes(true); });
+
 		var unitBtc = document.getElementById("txunitbtc");
 		var unitSat = document.getElementById("txunitsat");
 		if (unitBtc) unitBtc.addEventListener("click", function () { setUnit("btc"); });
 		if (unitSat) unitSat.addEventListener("click", function () { setUnit("sat"); });
 
-		var addInBtn = document.getElementById("txaddinput");
 		var inList = document.getElementById("txinputslist");
 		if (inList) {
 			inList.innerHTML = "";
 			inList.appendChild(createInputRow());
 		}
+		var addInBtn = document.getElementById("txaddinput");
 		if (addInBtn && inList) {
 			addInBtn.addEventListener("click", function () {
 				inList.appendChild(createInputRow());
 				refreshRowIndices();
-				syncInputScriptTypes();
+				syncInputScriptTypes(false);
 				updateSummary();
 			});
 		}
 
-		var addOutBtn = document.getElementById("txaddoutput");
-		var addChangeBtn = document.getElementById("txaddchange");
 		var outList = document.getElementById("txoutputslist");
 		if (outList) {
 			outList.innerHTML = "";
-			outList.appendChild(createOutputRow());
+			outList.appendChild(createOutputRow({ isPrep: false }));
 		}
+		var addOutBtn = document.getElementById("txaddoutput");
 		if (addOutBtn && outList) {
 			addOutBtn.addEventListener("click", function () {
-				outList.appendChild(createOutputRow());
+				outList.appendChild(createOutputRow({ isPrep: false }));
 				refreshRowIndices();
 				updateSummary();
 			});
 		}
-		if (addChangeBtn) {
-			addChangeBtn.addEventListener("click", addChangeOutput);
-		}
+
+		var ackBox = document.getElementById("txhighfeeack");
+		if (ackBox) ackBox.addEventListener("change", syncSignButtonLock);
 
 		var signBtn = document.getElementById("txsignbtn");
 		if (signBtn) signBtn.addEventListener("click", handleSign);
@@ -1063,9 +1717,7 @@
 				if (bHex && lastSignedResult) {
 					bHex.value = lastSignedResult.rawHex;
 					updateBroadcastPreview();
-					if (bHex.scrollIntoView) {
-						bHex.scrollIntoView({ behavior: "smooth", block: "center" });
-					}
+					switchStep("broad");
 				}
 			});
 		}
@@ -1086,20 +1738,18 @@
 			});
 		}
 
+		// 步骤 ③ 事件
 		var broadcastHex = document.getElementById("txbroadcasthex");
 		if (broadcastHex) {
 			broadcastHex.addEventListener("input", updateBroadcastPreview);
 			broadcastHex.addEventListener("change", updateBroadcastPreview);
 		}
-
 		var broadcastBtn = document.getElementById("txbroadcastbtn");
-		if (broadcastBtn) {
-			broadcastBtn.addEventListener("click", handleBroadcast);
-		}
+		if (broadcastBtn) broadcastBtn.addEventListener("click", handleBroadcast);
 
 		if (global.addEventListener) {
-			global.addEventListener("online", updateBroadcastEnvNotice);
-			global.addEventListener("offline", updateBroadcastEnvNotice);
+			global.addEventListener("online", updateEnvNotices);
+			global.addEventListener("offline", updateEnvNotices);
 		}
 
 		if (global.I18n && typeof global.I18n.onChange === "function") {
@@ -1107,13 +1757,19 @@
 		}
 
 		refreshRowIndices();
+		setManualDrawerOpen(false);
 		updateSummary();
-		updateBroadcastEnvNotice();
+		updateEnvNotices();
 	}
 
 	global.TxUI = {
 		switchTab: switchTab,
+		switchStep: switchStep,
+		setManualDrawerOpen: setManualDrawerOpen,
+		openHelpModal: openHelpModal,
+		closeHelpModal: closeHelpModal,
 		loadFromBrainWallet: loadFromBrainWallet,
+		importBillJson: importBillJson,
 		setUnit: setUnit,
 		handleSign: handleSign,
 		handleBroadcast: handleBroadcast,

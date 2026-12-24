@@ -224,6 +224,53 @@
 			tabTx.setAttribute("aria-selected", "false");
 		}
 
+		// 重置三步子视图回到默认「② 离线确认与签名」并收起高级手动面板
+		var stepPrepBtn = root.querySelector("#txstepbtnprep");
+		var stepSignBtn = root.querySelector("#txstepbtnsign");
+		var stepBroadBtn = root.querySelector("#txstepbtnbroad");
+		if (stepPrepBtn) { stepPrepBtn.classList.remove("active"); stepPrepBtn.setAttribute("aria-selected", "false"); }
+		if (stepSignBtn) { stepSignBtn.classList.add("active"); stepSignBtn.setAttribute("aria-selected", "true"); }
+		if (stepBroadBtn) { stepBroadBtn.classList.remove("active"); stepBroadBtn.setAttribute("aria-selected", "false"); }
+
+		var panelPrep = root.querySelector("#txpanelprep");
+		var panelSign = root.querySelector("#txpanelsign");
+		var panelBroad = root.querySelector("#txpanelbroad");
+		if (panelPrep) panelPrep.classList.add("tx-step-hidden");
+		if (panelSign) panelSign.classList.remove("tx-step-hidden");
+		if (panelBroad) panelBroad.classList.add("tx-step-hidden");
+
+		var manualToggle = root.querySelector("#txmanualtoggle");
+		var manualBody = root.querySelector("#txmanualbody");
+		if (manualToggle) {
+			manualToggle.classList.remove("is-open");
+			manualToggle.setAttribute("aria-expanded", "false");
+		}
+		if (manualBody) manualBody.classList.add("is-collapsed");
+
+		var helpModal = root.querySelector("#txhelpmodal");
+		if (helpModal) {
+			helpModal.style.display = "none";
+			helpModal.setAttribute("style", "display: none;");
+		}
+
+		var txPrepAddr = root.querySelector("#txprepaddr");
+		if (txPrepAddr) { txPrepAddr.value = ""; txPrepAddr.setAttribute("value", ""); }
+		var txPrepFee = root.querySelector("#txprepfeerate");
+		if (txPrepFee) { txPrepFee.value = "10"; txPrepFee.setAttribute("value", "10"); }
+		var txPrepRbf = root.querySelector("#txpreprbf");
+		if (txPrepRbf) { txPrepRbf.checked = true; txPrepRbf.setAttribute("checked", ""); }
+		var txPrepBillRes = root.querySelector("#txprepbillresult");
+		if (txPrepBillRes) txPrepBillRes.classList.remove("visible");
+
+		var txImportInput = root.querySelector("#tximportbillinput");
+		if (txImportInput) { txImportInput.value = ""; txImportInput.textContent = ""; }
+		var txHighFeeAck = root.querySelector("#txhighfeeack");
+		if (txHighFeeAck) { txHighFeeAck.checked = false; txHighFeeAck.removeAttribute("checked"); }
+		var txHighFeeGate = root.querySelector("#txhighfeegate");
+		if (txHighFeeGate) { txHighFeeGate.style.display = "none"; txHighFeeGate.setAttribute("style", "display: none;"); }
+		var txSignBtn = root.querySelector("#txsignbtn");
+		if (txSignBtn) { txSignBtn.disabled = false; txSignBtn.removeAttribute("disabled"); }
+
 		var txWif = root.querySelector("#txwif");
 		if (txWif) {
 			txWif.value = "";
@@ -255,8 +302,35 @@
 			txResultArea.classList.remove("visible");
 		}
 
-		var txClearHtmlIds = [
+		var txHideIds = [
+			"txpreputxobox",
+			"txprepbuilder",
+			"txprepfees",
+			"txpreperror",
+			"txprepbuilderr",
+			"tximportstatus",
+			"txconfirmcard",
+			"txreusewarn",
+			"txsafetywarn",
+			"txerror",
 			"txderivedinfo",
+			"txbroadcastpreview",
+			"txbroadcastresult"
+		];
+		for (var hd = 0; hd < txHideIds.length; hd++) {
+			var hdEl = root.querySelector("#" + txHideIds[hd]);
+			if (hdEl) {
+				hdEl.style.display = "none";
+				hdEl.setAttribute("style", "display: none;");
+			}
+		}
+
+		var txClearHtmlIds = [
+			"txpreputxolist",
+			"txprepoutlist",
+			"txprepbillqr",
+			"txderivedinfo",
+			"txconfirmcard",
 			"txinputslist",
 			"txoutputslist",
 			"txsignedqr",
@@ -267,15 +341,20 @@
 			var thEl = root.querySelector("#" + txClearHtmlIds[th]);
 			if (thEl) {
 				thEl.innerHTML = "";
-				if (txClearHtmlIds[th] === "txderivedinfo" || txClearHtmlIds[th] === "txbroadcastpreview" || txClearHtmlIds[th] === "txbroadcastresult") {
-					thEl.style.display = "none";
-					thEl.setAttribute("style", "display: none;");
-				}
 			}
 		}
 
 		var txClearTextIds = [
+			"txprepenv",
+			"txprepfees",
+			"txpreperror",
+			"txprepbuilderr",
+			"txprepbilljson",
+			"txprepbillqrmeta",
+			"tximportstatus",
+			"txreusewarn",
 			"txsafetywarn",
+			"txhighfeemsg",
 			"txerror",
 			"txsignedtxid",
 			"txsignedhex",
@@ -287,10 +366,6 @@
 			var ttEl = root.querySelector("#" + txClearTextIds[tt]);
 			if (ttEl) {
 				ttEl.textContent = "";
-				if (txClearTextIds[tt] === "txsafetywarn" || txClearTextIds[tt] === "txerror") {
-					ttEl.style.display = "none";
-					ttEl.setAttribute("style", "display: none;");
-				}
 			}
 		}
 

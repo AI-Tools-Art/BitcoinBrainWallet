@@ -812,6 +812,168 @@
 		};
 	}
 
+	// 判断观察地址所属的脑钱包花费类型（仅支持 P2WPKH / P2PKH）
+	function detectSpendAddressType(address, isTestnet) {
+		var info = addressToScriptPubKey(address, isTestnet);
+		if (info.type === "P2WPKH") return "p2wpkh";
+		if (info.type === "P2PKH") return "p2pkh";
+		throw createError("WATCH_ADDRESS_UNSUPPORTED_TYPE", info.type);
+	}
+
+	// 打包待签名账单 JSON（纯公开数据，不含任何私钥或口令，便于二维码/文本跨设备传递）
+	function createUnsignedBill(params) {
+		var isTestnet = !!params.isTestnet;
+		if (!params.inputs || !params.inputs.length) {
+			throw createError("NO_INPUTS");
+		}
+		if (!params.outputs || !params.outputs.length) {
+			throw createError("NO_OUTPUTS");
+		}
+
+		var cleanInputs = [];
+		var seenOutpoints = {};
+		var totalInputSats = 0;
+		for (var i = 0; i < params.inputs.length; i++) {
+			var inp = params.inputs[i];
+			var txidClean = String(inp.txid || "").trim().toLowerCase();
+			if (!/^[0-9a-f]{64}$/.test(txidClean)) {
+				throw createError("INVALID_TXID", String(i + 1));
+			}
+			var voutNum = Number(inp.vout);
+			if (inp.vout === "" || inp.vout === null || inp.vout === undefined || !isFinite(voutNum) || Math.floor(voutNum) !== voutNum || voutNum < 0 || voutNum > 0xffffffff) {
+				throw createError("INVALID_VOUT", String(i + 1));
+			}
+			var key = txidClean + ":" + voutNum;
+			if (seenOutpoints[key]) {
+				throw createError("DUPLICATE_OUTPOINT", String(i + 1));
+			}
+			seenOutpoints[key] = true;
+
+			var sats = Number(inp.valueSats !== undefined ? inp.valueSats : inp.sats);
+			if (!isFinite(sats) || Math.floor(sats) !== sats || sats <= 0 || sats > MAX_SATOSHIS) {
+				throw createError("INVALID_INPUT_AMOUNT", String(i + 1));
+			}
+			var st = String(inp.scriptType || inp.type || "p2wpkh").toLowerCase();
+			if (st !== "p2wpkh" && st !== "p2pkh") {
+				throw createError("INVALID_SCRIPT_TYPE", String(i + 1));
+			}
+			totalInputSats += sats;
+			cleanInputs.push({
+				txid: txidClean,
+				vout: voutNum >>> 0,
+				sats: sats,
+				type: st
+			});
+		}
+
+		var cleanOutputs = [];
+		var decodedOutputs = [];
+		var totalOutputSats = 0;
+		for (var j = 0; j < params.outputs.length; j++) {
+			var out = params.outputs[j];
+			var addr = String(out.address !== undefined ? out.address : (out.addr || "")).trim();
+			var decoded = addressToScriptPubKey(addr, isTestnet);
+			var oSats = Number(out.valueSats !== undefined ? out.valueSats : out.sats);
+			if (!isFinite(oSats) || Math.floor(oSats) !== oSats || oSats <= 0 || oSats > MAX_SATOSHIS) {
+				throw createError("INVALID_OUTPUT_AMOUNT", String(j + 1));
+			}
+			totalOutputSats += oSats;
+			cleanOutputs.push({ addr: addr, sats: oSats });
+			decodedOutputs.push({ address: addr, valueSats: oSats, type: decoded.type, dustLimit: decoded.dustLimit });
+		}
+
+		if (totalOutputSats > totalInputSats) {
+			throw createError("INSUFFICIENT_FUNDS");
+		}
+
+		var data = {
+			v: 1,
+			t: "bbw-tx",
+			net: isTestnet ? "test" : "main",
+			rbf: params.rbf !== false,
+			"in": cleanInputs,
+			out: cleanOutputs
+		};
+		if (params.fromAddress && String(params.fromAddress).trim()) {
+			data.from = String(params.fromAddress).trim();
+		}
+
+		var vsize = estimateVsize(
+			cleanInputs.map(function (x) { return { scriptType: x.type }; }),
+			decodedOutputs,
+			true
+		);
+		var feeSats = totalInputSats - totalOutputSats;
+		var feeRate = vsize > 0 ? Math.round((feeSats / vsize) * 10) / 10 : 0;
+
+		return {
+			json: JSON.stringify(data),
+			data: data,
+			totalInputSats: totalInputSats,
+			totalOutputSats: totalOutputSats,
+			feeSats: feeSats,
+			vsize: vsize,
+			feeRate: feeRate
+		};
+	}
+
+	// 解析并严格校验从联网端导入的待签名账单 JSON
+	function parseUnsignedBill(jsonStr, expectedIsTestnet) {
+		var raw = String(jsonStr || "").trim();
+		if (!raw) {
+			throw createError("BILL_EMPTY");
+		}
+		var obj;
+		try {
+			obj = JSON.parse(raw);
+		} catch (e) {
+			throw createError("BILL_INVALID_JSON");
+		}
+		if (!obj || typeof obj !== "object" || obj.t !== "bbw-tx" || obj.v !== 1) {
+			throw createError("BILL_UNSUPPORTED_FORMAT");
+		}
+		var billIsTestnet = (obj.net === "test");
+		if (obj.net !== "main" && obj.net !== "test") {
+			throw createError("BILL_UNSUPPORTED_FORMAT");
+		}
+		if (expectedIsTestnet !== undefined && billIsTestnet !== !!expectedIsTestnet) {
+			throw createError("BILL_NETWORK_MISMATCH");
+		}
+		if (!Array.isArray(obj["in"]) || obj["in"].length === 0) {
+			throw createError("NO_INPUTS");
+		}
+		if (!Array.isArray(obj.out) || obj.out.length === 0) {
+			throw createError("NO_OUTPUTS");
+		}
+
+		// 复用 createUnsignedBill 的严格字段校验逻辑
+		var validated = createUnsignedBill({
+			isTestnet: billIsTestnet,
+			fromAddress: obj.from || "",
+			rbf: obj.rbf !== false,
+			inputs: obj["in"],
+			outputs: obj.out
+		});
+
+		return {
+			isTestnet: billIsTestnet,
+			fromAddress: obj.from ? String(obj.from).trim() : "",
+			rbf: obj.rbf !== false,
+			inputs: validated.data["in"].map(function (x) {
+				return { txid: x.txid, vout: x.vout, valueSats: x.sats, scriptType: x.type };
+			}),
+			outputs: validated.data.out.map(function (o) {
+				var dec = addressToScriptPubKey(o.addr, billIsTestnet);
+				return { address: o.addr, valueSats: o.sats, type: dec.type, dustLimit: dec.dustLimit };
+			}),
+			totalInputSats: validated.totalInputSats,
+			totalOutputSats: validated.totalOutputSats,
+			feeSats: validated.feeSats,
+			vsize: validated.vsize,
+			feeRate: validated.feeRate
+		};
+	}
+
 	global.TxSigner = {
 		MAX_SATOSHIS: MAX_SATOSHIS,
 		hexToBytes: hexToBytes,
@@ -820,9 +982,12 @@
 		formatSatsToBtc: formatSatsToBtc,
 		parseWif: parseWif,
 		addressToScriptPubKey: addressToScriptPubKey,
+		detectSpendAddressType: detectSpendAddressType,
 		signRfc6979: signRfc6979,
 		estimateVsize: estimateVsize,
 		signTransaction: signTransaction,
-		inspectRawTx: inspectRawTx
+		inspectRawTx: inspectRawTx,
+		createUnsignedBill: createUnsignedBill,
+		parseUnsignedBill: parseUnsignedBill
 	};
 })(window);

@@ -271,21 +271,146 @@
 			</div>
 
 			<div id="txarea" class="walletarea txarea tab-hidden" role="tabpanel" aria-labelledby="tabtxsigner">
-				<div class="tx-workflow-strip" aria-label="Air-gapped workflow">
-					<span class="tx-step-item" data-i18n="txStep1">1. 离线填参签名</span>
+				<!-- 三步切换导航栏：联网准备 -> 离线签名 -> 链上广播 -->
+				<div class="tx-stepper-bar" role="tablist" aria-label="Transaction workflow">
+					<button type="button" id="txstepbtnprep" class="tx-step-btn" role="tab" aria-selected="false" aria-controls="txpanelprep">
+						<span class="tx-step-text" data-i18n="txStep1">① 联网准备账单</span>
+						<span class="tx-step-pill pill-online" data-i18n="txStepTagOnline">联网端</span>
+					</button>
 					<span class="tx-step-arrow" aria-hidden="true">→</span>
-					<span class="tx-step-item" data-i18n="txStep2">2. 扫码 / 复制 Raw Hex</span>
+					<button type="button" id="txstepbtnsign" class="tx-step-btn active" role="tab" aria-selected="true" aria-controls="txpanelsign">
+						<span class="tx-step-text" data-i18n="txStep2">② 离线确认与签名</span>
+						<span class="tx-step-pill pill-offline" data-i18n="txStepTagOffline">离线端</span>
+					</button>
 					<span class="tx-step-arrow" aria-hidden="true">→</span>
-					<span class="tx-step-item" data-i18n="txStep3">3. 联网设备粘贴广播</span>
+					<button type="button" id="txstepbtnbroad" class="tx-step-btn" role="tab" aria-selected="false" aria-controls="txpanelbroad">
+						<span class="tx-step-text" data-i18n="txStep3">③ 链上广播</span>
+						<span class="tx-step-pill pill-online" data-i18n="txStepTagOnline">联网端</span>
+					</button>
 				</div>
 
-				<!-- 区域一：离线交易签名 -->
-				<div class="tx-section tx-sign-section">
+				<!-- 步骤 ①：联网准备待签名账单（仅公开地址，绝不接触私钥） -->
+				<div id="txpanelprep" class="tx-section tx-prep-section tx-step-hidden" role="tabpanel" aria-labelledby="txstepbtnprep">
 					<div class="tx-section-header">
-						<h3 class="tx-section-title" data-i18n="txSignSectionTitle">离线交易签名</h3>
+						<h3 class="tx-section-title" data-i18n="txPrepSectionTitle">联网准备待签名账单（观察模式）</h3>
+						<span class="tx-section-badge badge-broadcast" data-i18n="txPrepSectionBadge">仅填公开地址 · 绝不接触私钥</span>
+					</div>
+
+					<div id="txprepenv" class="tx-broadcast-env"></div>
+
+					<div class="form-field">
+						<div class="field-header">
+							<label class="label" for="txprepaddr" data-i18n="txPrepAddrLabel">要花钱的脑钱包公开地址（支持 bc1q... 或 1...）</label>
+						</div>
+						<div class="tx-prep-query-row">
+							<input type="text" id="txprepaddr" class="text-input tx-mono-input" autocomplete="off" spellcheck="false" placeholder="输入或粘贴你的比特币收款地址（非私钥）" data-i18n-placeholder="txPrepAddrPlaceholder">
+							<select id="txprepnode" class="text-input tx-select tx-prep-node">
+								<option value="mempool">mempool.space</option>
+								<option value="blockstream">blockstream.info</option>
+							</select>
+							<button type="button" class="btn btn-primary" id="txprepfetchbtn">
+								<span id="txprepfetchlabel" data-i18n="txPrepFetchBtn">查询可花收款记录</span>
+							</button>
+						</div>
+						<div id="txprepfees" class="tx-prep-fees" style="display: none;"></div>
+						<div id="txpreperror" class="tx-error-box" style="display: none;" role="alert"></div>
+					</div>
+
+					<div id="txpreputxobox" class="tx-prep-utxobox" style="display: none;">
+						<div class="tx-block-header">
+							<span class="label" data-i18n="txPrepUtxosTitle">可花掉的收款记录（勾选要转出的款项）</span>
+							<button type="button" class="btn btn-mini-accent" id="txprepselectall" data-i18n="txPrepSelectAll">全选全部余额</button>
+						</div>
+						<div id="txpreputxolist" class="tx-prep-utxolist"></div>
+					</div>
+
+					<div id="txprepbuilder" class="tx-prep-builder" style="display: none;">
+						<div class="tx-block">
+							<div class="tx-block-header">
+								<span class="label" data-i18n="txOutputsTitle">转出至新地址（一址一用 · 全部转出）</span>
+								<button type="button" class="btn btn-secondary btn-sm" id="txprepaddout" data-i18n="txAddOutput">+ 添加新地址</button>
+							</div>
+							<div class="tx-principle-note" data-i18n="txOutputsPrinciple">遵循中本聪「一址一用」原则：除矿工费外，请将全部余额一次性转出到一个或多个全新地址（不要找零回原脑钱包地址）。</div>
+							<div id="txprepoutlist" class="tx-items-list"></div>
+						</div>
+
+						<div class="tx-options-row">
+							<div class="tx-feerate-box">
+								<label class="tx-sublabel" for="txprepfeerate" data-i18n="txTargetFeeRate">预留矿工费率 (sat/vB)</label>
+								<input type="number" id="txprepfeerate" class="text-input tx-mono-input tx-feerate-input" min="1" step="1" value="10">
+							</div>
+							<label class="checkbox-group toggle-chip" for="txpreprbf">
+								<input type="checkbox" id="txpreprbf" checked>
+								<span data-i18n="txEnableRbf">启用 RBF（允许加费加速）</span>
+							</label>
+						</div>
+
+						<div id="txprepsummary" class="tx-summary-bar" aria-live="polite">
+							<div class="tx-sum-cell">
+								<span class="tx-sum-label" data-i18n="txSummaryIn">准备花费总额</span>
+								<span class="tx-sum-val" id="txprepsumin">0 BTC</span>
+							</div>
+							<div class="tx-sum-cell">
+								<span class="tx-sum-label" data-i18n="txSummaryOut">转出新地址总额</span>
+								<span class="tx-sum-val" id="txprepsumout">0 BTC</span>
+							</div>
+							<div class="tx-sum-cell">
+								<span class="tx-sum-label" data-i18n="txSummaryFee">矿工费</span>
+								<span class="tx-sum-val" id="txprepsumfee">0 sat</span>
+							</div>
+							<div class="tx-sum-cell">
+								<span class="tx-sum-label" data-i18n="txSummarySize">预估体积 / 费率</span>
+								<span class="tx-sum-val" id="txprepsumsize">~110 vB · 0 sat/vB</span>
+							</div>
+						</div>
+
+						<div id="txprepbuilderr" class="tx-error-box" style="display: none;" role="alert"></div>
+
+						<div class="action-bar tx-action-bar">
+							<div class="action-buttons">
+								<button type="button" class="btn btn-primary" id="txprepbuildbtn" data-i18n="txPrepBuildBtn">生成待签名账单（文本 + 二维码）</button>
+							</div>
+						</div>
+					</div>
+
+					<div id="txprepbillresult" class="tx-result-area">
+						<div class="tx-result-header">
+							<span class="results-title" data-i18n="txPrepBillTitle">待签名账单已生成（可扫码或复制给离线设备）</span>
+						</div>
+						<div class="tx-result-grid">
+							<div class="tx-qr-panel">
+								<div class="tx-sublabel" data-i18n="txPrepBillQrTitle">扫码传给离线设备</div>
+								<div id="txprepbillqr" class="tx-qr-box"></div>
+								<div id="txprepbillqrmeta" class="tx-qr-meta"></div>
+							</div>
+							<div class="tx-hex-panel">
+								<div class="key-header">
+									<span class="label" data-i18n="txPrepBillJsonTitle">待签名账单文本 (JSON)</span>
+									<div class="tx-hex-actions">
+										<button type="button" class="btn btn-copy" id="txprepcopybill">
+											<svg class="btn-icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+												<rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/>
+												<path d="M10.5 5.5V3.9A1.4 1.4 0 0 0 9.1 2.5H3.9A1.4 1.4 0 0 0 2.5 3.9v5.2a1.4 1.4 0 0 0 1.4 1.4h1.6"/>
+											</svg>
+											<span class="btn-copy-label" data-i18n="copyBtn">复制</span>
+										</button>
+										<button type="button" class="btn btn-mini-accent" id="txprepsendtosign" data-i18n="txPrepSendToSign">直接导入第 ② 步离线签名 →</button>
+									</div>
+								</div>
+								<div class="tx-code-well tx-hex-well" id="txprepbilljson"></div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- 步骤 ②：离线确认与签名（默认显示 · 100% 本地零联网） -->
+				<div id="txpanelsign" class="tx-section tx-sign-section" role="tabpanel" aria-labelledby="txstepbtnsign">
+					<div class="tx-section-header">
+						<h3 class="tx-section-title" data-i18n="txSignSectionTitle">离线确认与签名</h3>
 						<span class="tx-section-badge badge-offline" data-i18n="txSignSectionBadge">100% 本地离线 · 零联网</span>
 					</div>
 
+					<!-- 1. 私钥区 -->
 					<div class="form-field">
 						<div class="field-header">
 							<label class="label" for="txwif" data-i18n="txWifLabel">签名私钥 (WIF)</label>
@@ -307,50 +432,92 @@
 						<div id="txderivedinfo" class="tx-derived-info" style="display: none;"></div>
 					</div>
 
-					<div class="tx-block">
-						<div class="tx-block-header">
-							<span class="label" data-i18n="txInputsTitle">输入 UTXO（资金来源）</span>
-							<div class="tx-block-tools">
-								<div class="tx-unit-switch" role="group" aria-label="Amount unit">
-									<span class="tx-unit-label" data-i18n="txUnitLabel">金额单位</span>
-									<button type="button" id="txunitbtc" class="tx-unit-btn active" aria-pressed="true">BTC</button>
-									<button type="button" id="txunitsat" class="tx-unit-btn" aria-pressed="false">sat</button>
+					<!-- 2. 推荐主入口：导入待签名账单 -->
+					<div class="tx-import-card">
+						<div class="tx-import-header">
+							<div class="tx-import-title-row">
+								<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M8 2.5v7.5M5.2 7.2 8 10l2.8-2.8M2.5 12.5h11"/>
+								</svg>
+								<span class="label" data-i18n="txImportTitle">导入待签名账单（推荐 · 免手动查单号）</span>
+							</div>
+						</div>
+						<p class="tx-import-desc" data-i18n="txImportDesc">将在联网设备「① 联网准备账单」生成的账单文本（扫码复制或 U 盘拷入）粘贴到下方，系统会自动整理成清晰的对账单。</p>
+						<textarea id="tximportbillinput" class="text-input tx-mono-input tx-textarea tx-import-textarea" rows="3" autocomplete="off" spellcheck="false" placeholder="在此粘贴待签名账单 JSON（如 {&quot;v&quot;:1,&quot;t&quot;:&quot;bbw-tx&quot;,...}）" data-i18n-placeholder="txImportPlaceholder"></textarea>
+						<div class="tx-import-actions">
+							<button type="button" class="btn btn-mini-accent" id="tximportbillbtn" data-i18n="txImportBtn">解析并导入账单</button>
+							<button type="button" class="btn btn-secondary btn-sm" id="tximportclearbtn" data-i18n="txImportClearBtn">清除账单</button>
+						</div>
+						<div id="tximportstatus" class="tx-import-status" style="display: none;"></div>
+					</div>
+
+					<!-- 3. 银行转账风格确认卡片（导入账单或手动填写后自动展示） -->
+					<div id="txconfirmcard" class="tx-confirm-card" style="display: none;" aria-live="polite"></div>
+
+					<!-- 4. 默认折叠：手动填写 / 修改明细（高级）+ 图文指引 -->
+					<div class="tx-manual-drawer" id="txmanualdrawer">
+						<div class="tx-manual-header">
+							<button type="button" id="txmanualtoggle" class="tx-manual-toggle" aria-expanded="false" aria-controls="txmanualbody">
+								<svg class="tx-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M6 3.5 10.5 8 6 12.5"/>
+								</svg>
+								<span data-i18n="txManualToggleOpen">手动填写 / 修改收款记录与转出地址（高级）</span>
+							</button>
+							<button type="button" id="txmanualhelpbtn" class="btn btn-help-link" data-i18n="txManualHelpBtn">? 怎么找这些信息</button>
+						</div>
+
+						<div id="txmanualbody" class="tx-manual-body is-collapsed">
+							<div class="tx-block">
+								<div class="tx-block-header">
+									<div class="tx-block-title-stack">
+										<span class="label" data-i18n="txInputsTitle">要花掉的收款记录</span>
+										<span class="tx-block-sub" data-i18n="txInputsSubtitle">比特币像一张张面额固定的钞票，花钱时要选中之前收到的哪一笔。</span>
+									</div>
+									<div class="tx-block-tools">
+										<button type="button" class="btn btn-mini-accent" id="txsyncaddrtype" data-i18n="txSyncAddrType">同步脑钱包地址类型</button>
+										<div class="tx-unit-switch" role="group" aria-label="Amount unit">
+											<span class="tx-unit-label" data-i18n="txUnitLabel">金额单位</span>
+											<button type="button" id="txunitbtc" class="tx-unit-btn active" aria-pressed="true">BTC</button>
+											<button type="button" id="txunitsat" class="tx-unit-btn" aria-pressed="false">sat</button>
+										</div>
+										<button type="button" class="btn btn-secondary btn-sm" id="txaddinput" data-i18n="txAddInput">+ 添加一笔收款</button>
+									</div>
 								</div>
-								<button type="button" class="btn btn-secondary btn-sm" id="txaddinput" data-i18n="txAddInput">+ 添加输入</button>
+								<div id="txinputslist" class="tx-items-list"></div>
+							</div>
+
+							<div class="tx-block">
+								<div class="tx-block-header">
+									<span class="label" data-i18n="txOutputsTitle">转出至新地址（一址一用 · 全部转出）</span>
+									<div class="tx-block-tools">
+										<button type="button" class="btn btn-secondary btn-sm" id="txaddoutput" data-i18n="txAddOutput">+ 添加新地址</button>
+									</div>
+								</div>
+								<div class="tx-principle-note" data-i18n="txOutputsPrinciple">遵循中本聪「一址一用」原则：除矿工费外，请将全部余额一次性转出到一个或多个全新地址（不要找零回原脑钱包地址）。</div>
+								<div id="txoutputslist" class="tx-items-list"></div>
+							</div>
+
+							<div class="tx-options-row">
+								<div class="tx-feerate-box">
+									<label class="tx-sublabel" for="txtargetfeerate" data-i18n="txTargetFeeRate">预留矿工费率 (sat/vB)</label>
+									<input type="number" id="txtargetfeerate" class="text-input tx-mono-input tx-feerate-input" min="1" step="1" value="10">
+								</div>
+								<label class="checkbox-group toggle-chip" for="txrbf">
+									<input type="checkbox" id="txrbf" checked>
+									<span data-i18n="txEnableRbf">启用 RBF（允许加费加速）</span>
+								</label>
 							</div>
 						</div>
-						<div id="txinputslist" class="tx-items-list"></div>
 					</div>
 
-					<div class="tx-block">
-						<div class="tx-block-header">
-							<span class="label" data-i18n="txOutputsTitle">输出（收款地址与找零）</span>
-							<div class="tx-block-tools">
-								<button type="button" class="btn btn-mini-accent" id="txaddchange" data-i18n="txAddChange">+ 添加找零地址</button>
-								<button type="button" class="btn btn-secondary btn-sm" id="txaddoutput" data-i18n="txAddOutput">+ 添加输出</button>
-							</div>
-						</div>
-						<div id="txoutputslist" class="tx-items-list"></div>
-					</div>
-
-					<div class="tx-options-row">
-						<div class="tx-feerate-box">
-							<label class="tx-sublabel" for="txtargetfeerate" data-i18n="txTargetFeeRate">自动找零费率 (sat/vB)</label>
-							<input type="number" id="txtargetfeerate" class="text-input tx-mono-input tx-feerate-input" min="1" step="1" value="10">
-						</div>
-						<label class="checkbox-group toggle-chip" for="txrbf">
-							<input type="checkbox" id="txrbf" checked>
-							<span data-i18n="txEnableRbf">启用 RBF（允许加费加速）</span>
-						</label>
-					</div>
-
+					<!-- 5. 实时费用汇总与多重防呆拦截 -->
 					<div id="txsummarybar" class="tx-summary-bar" aria-live="polite">
 						<div class="tx-sum-cell">
-							<span class="tx-sum-label" data-i18n="txSummaryIn">输入总额</span>
+							<span class="tx-sum-label" data-i18n="txSummaryIn">准备花费总额</span>
 							<span class="tx-sum-val" id="txsuminput">0 BTC</span>
 						</div>
 						<div class="tx-sum-cell">
-							<span class="tx-sum-label" data-i18n="txSummaryOut">输出总额</span>
+							<span class="tx-sum-label" data-i18n="txSummaryOut">转出新地址总额</span>
 							<span class="tx-sum-val" id="txsumoutput">0 BTC</span>
 						</div>
 						<div class="tx-sum-cell">
@@ -359,11 +526,22 @@
 						</div>
 						<div class="tx-sum-cell">
 							<span class="tx-sum-label" data-i18n="txSummarySize">预估体积 / 费率</span>
-							<span class="tx-sum-val" id="txsumsize">~141 vB · 0 sat/vB</span>
+							<span class="tx-sum-val" id="txsumsize">~110 vB · 0 sat/vB</span>
 						</div>
 					</div>
 
+					<div id="txreusewarn" class="tx-safety-warn" style="display: none;"></div>
 					<div id="txsafetywarn" class="tx-safety-warn" style="display: none;"></div>
+
+					<!-- 异常高矿工费红色拦截条（锁住签名按钮，需主动核对勾选才解锁） -->
+					<div id="txhighfeegate" class="tx-highfee-gate" style="display: none;" role="alert">
+						<div id="txhighfeemsg" class="tx-highfee-msg"></div>
+						<label class="tx-highfee-ack" for="txhighfeeack">
+							<input type="checkbox" id="txhighfeeack">
+							<span data-i18n="txWarnHighFeeAck">我已仔细核对每一笔收款与转出金额，确认支付此笔高额矿工费并解锁签名</span>
+						</label>
+					</div>
+
 					<div id="txerror" class="tx-error-box" style="display: none;" role="alert"></div>
 
 					<div class="action-bar tx-action-bar">
@@ -373,7 +551,7 @@
 									<path d="M2.8 13.2l2.5-.6 7-7a1.4 1.4 0 0 0-2-2l-7 7-.5 2.6z"/>
 									<path d="M9.4 4.6l2 2"/>
 								</svg>
-								<span data-i18n="txSignBtn">离线签名生成广播数据</span>
+								<span data-i18n="txSignBtn">确认无误，离线签名生成广播数据</span>
 							</button>
 							<button type="button" class="btn btn-secondary" id="txclearbtn" data-i18n="txClearBtn">清空</button>
 						</div>
@@ -417,7 +595,7 @@
 											</svg>
 											<span class="btn-copy-label" data-i18n="copyBtn">复制</span>
 										</button>
-										<button type="button" class="btn btn-mini-accent" id="txfillbroadcast" data-i18n="txFillBroadcastBtn">填入下方广播区 ↓</button>
+										<button type="button" class="btn btn-mini-accent" id="txfillbroadcast" data-i18n="txFillBroadcastBtn">前往第 ③ 步链上广播 →</button>
 									</div>
 								</div>
 								<div class="tx-code-well tx-hex-well" id="txsignedhex"></div>
@@ -426,8 +604,8 @@
 					</div>
 				</div>
 
-				<!-- 区域二：链上广播（仅联网设备） -->
-				<div class="tx-section tx-broadcast-section">
+				<!-- 步骤 ③：链上广播（仅联网设备） -->
+				<div id="txpanelbroad" class="tx-section tx-broadcast-section tx-step-hidden" role="tabpanel" aria-labelledby="txstepbtnbroad">
 					<div class="tx-section-header">
 						<h3 class="tx-section-title" data-i18n="txBroadcastSectionTitle">链上广播</h3>
 						<span class="tx-section-badge badge-broadcast" data-i18n="txBroadcastSectionBadge">仅联网设备 · 仅发送公开已签名数据</span>
@@ -471,6 +649,62 @@
 				</div>
 			</div>
 		</section>
+
+		<!-- 离线内嵌图文指引弹窗（? 怎么找这些信息） -->
+		<div id="txhelpmodal" class="tx-modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="txhelpmodaltitle">
+			<div class="tx-modal-card">
+				<div class="tx-modal-header">
+					<h3 id="txhelpmodaltitle" class="tx-modal-title" data-i18n="txHelpModalTitle">去哪找「交易单号、序号和金额」？（以 mempool.space 为例）</h3>
+					<button type="button" id="txhelpclosex" class="tx-modal-close" aria-label="Close">×</button>
+				</div>
+				<div class="tx-modal-body">
+					<p class="tx-help-desc" data-i18n="txHelpModalDesc">在联网设备的浏览器打开 mempool.space，搜索你的比特币收款地址，点开要花掉的那一笔收款交易，即可在下图标注的 3 个红框位置直接找到对应数值：</p>
+					<div class="tx-help-diagram" dir="ltr">
+						<svg viewBox="0 0 640 245" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="mempool.space diagram showing TXID, Vout, and Amount">
+							<rect x="0" y="0" width="640" height="245" rx="10" fill="#161b2e"/>
+							<rect x="0" y="0" width="640" height="32" rx="10" fill="#1e2640"/>
+							<text x="16" y="21" fill="#88a2e6" font-family="system-ui, sans-serif" font-size="13" font-weight="700">mempool.space / tx / ...</text>
+							<!-- Callout 1: TXID -->
+							<text x="18" y="55" fill="#9fb0d0" font-family="system-ui, sans-serif" font-size="11" font-weight="600">Transaction</text>
+							<rect x="16" y="61" width="538" height="28" rx="5" fill="#101526" stroke="#ef4444" stroke-width="2.2"/>
+							<text x="26" y="79" fill="#f8fafc" font-family="ui-monospace, Menlo, monospace" font-size="11.5">a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90</text>
+							<circle cx="576" cy="75" r="12" fill="#ef4444"/>
+							<text x="576" y="79" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="12" font-weight="800">1</text>
+							<text x="594" y="79" fill="#fca5a5" font-family="system-ui, sans-serif" font-size="11" font-weight="700">TXID</text>
+							<!-- Outputs Box -->
+							<rect x="16" y="106" width="608" height="122" rx="7" fill="#1f2742" stroke="#313c63" stroke-width="1"/>
+							<text x="28" y="126" fill="#9fb0d0" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Outputs (输出列表)</text>
+							<!-- Row 0 (Your address) -->
+							<rect x="26" y="136" width="588" height="36" rx="5" fill="#172038"/>
+							<!-- Callout 2: Vout #0 -->
+							<rect x="32" y="142" width="56" height="24" rx="4" fill="#2a1622" stroke="#ef4444" stroke-width="2.2"/>
+							<text x="60" y="158" text-anchor="middle" fill="#fecaca" font-family="ui-monospace, Menlo, monospace" font-size="11.5" font-weight="700">#0</text>
+							<circle cx="102" cy="154" r="10" fill="#ef4444"/>
+							<text x="102" y="158" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="11" font-weight="800">2</text>
+							<text x="122" y="158" fill="#4ade80" font-family="ui-monospace, Menlo, monospace" font-size="12" font-weight="600">bc1qy2t4yw3j42dn9czu4rf5em4dvk47v8pezl7tsx</text>
+							<!-- Callout 3: Amount -->
+							<rect x="466" y="142" width="106" height="24" rx="4" fill="#2a1622" stroke="#ef4444" stroke-width="2.2"/>
+							<text x="519" y="158" text-anchor="middle" fill="#fef08a" font-family="ui-monospace, Menlo, monospace" font-size="12" font-weight="700">0.05000000 BTC</text>
+							<circle cx="590" cy="154" r="10" fill="#ef4444"/>
+							<text x="590" y="158" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="11" font-weight="800">3</text>
+							<!-- Row 1 (Other output) -->
+							<rect x="26" y="180" width="588" height="34" rx="5" fill="#151b30"/>
+							<text x="60" y="201" text-anchor="middle" fill="#64748b" font-family="ui-monospace, Menlo, monospace" font-size="11.5">#1</text>
+							<text x="122" y="201" fill="#64748b" font-family="ui-monospace, Menlo, monospace" font-size="11.5">bc1qotheraddresschangeoutput9988776655...</text>
+							<text x="519" y="201" text-anchor="middle" fill="#64748b" font-family="ui-monospace, Menlo, monospace" font-size="11.5">0.12450000 BTC</text>
+						</svg>
+					</div>
+					<ul class="tx-help-steps">
+						<li data-i18n="txHelpStep1">① 交易单号 (TXID)：页面顶部 64 位字母数字字符串，点击右侧复制图标即可。</li>
+						<li data-i18n="txHelpStep2">② 单据序号 (Vout)：在下方 Outputs（输出列表）中找到你自己的地址，从上往下从 0 开始数（第 1 行填 0，第 2 行填 1）。</li>
+						<li data-i18n="txHelpStep3">③ 收款金额：你那一行地址右侧显示的精确 BTC 金额，务必一字不差核对准确！</li>
+					</ul>
+				</div>
+				<div class="tx-modal-footer">
+					<button type="button" id="txhelpclosebtn" class="btn btn-primary" data-i18n="txHelpClose">我知道了</button>
+				</div>
+			</div>
+		</div>
 
 		<footer class="footer">
 			<div class="status-bar">
