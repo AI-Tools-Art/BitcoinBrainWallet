@@ -899,6 +899,12 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(document.getElementById("brainkeyarea").classList.contains("visible"), "Result area visible");
                 assert(document.getElementById("brainbtcaddress").textContent === {json.dumps(main_src["address"])}, "Legacy addr mismatch");
                 assert(document.getElementById("brainbtcsegwitaddress").textContent === {json.dumps(main_src["segwitAddress"])}, "SegWit addr mismatch");
+                // 验证展示顺序：隔离见证地址在前，P2PKH / Legacy 在后，私钥在最后
+                var keyBlocks = Array.from(document.querySelectorAll("#brainkeyarea .key-block"));
+                assert(keyBlocks.length === 3, "Expected 3 key blocks");
+                assert(keyBlocks[0].id === "brainsegwitblock", "SegWit block must appear first");
+                assert(!!keyBlocks[1].querySelector("#brainbtcaddress"), "Legacy P2PKH block must appear second");
+                assert(keyBlocks[2].classList.contains("private"), "Private key block must appear last");
                 assert(document.getElementById("brainbtcprivwif").textContent === {json.dumps(main_src["privateKeyWif"])}, "WIF mismatch");
                 assert(document.querySelectorAll("#brainkeyarea canvas").length === 3, "Expected 3 QR canvases");
                 assert(Bitcoin.KeyPool.length() === 0, "KeyPool must stay empty");
