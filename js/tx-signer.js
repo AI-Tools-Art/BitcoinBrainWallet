@@ -8,6 +8,7 @@
 	var MAX_SATOSHIS = 2100000000000000; // 21,000,000 BTC
 	var MAX_BILL_INPUTS = 200;
 	var MAX_BILL_OUTPUTS = 200;
+	var MAX_BILL_JSON_CHARS = 200000;
 	var SIGHASH_ALL = 0x01;
 	var DEFAULT_VERSION = 2;
 	var SEQ_RBF = 0xfffffffd;
@@ -1263,10 +1264,10 @@
 			billChain = String(params.chain).trim().toLowerCase();
 			if (!isTestnet) {
 				if (billChain !== "mainnet") {
-					throw createError("BILL_NETWORK_MISMATCH");
+					throw createError(VALID_TEST_CHAINS[billChain] ? "BILL_NETWORK_MISMATCH" : "BILL_UNSUPPORTED_CHAIN", billChain);
 				}
 			} else if (!VALID_TEST_CHAINS[billChain]) {
-				throw createError(billChain === "mainnet" ? "BILL_NETWORK_MISMATCH" : "BILL_UNSUPPORTED_FORMAT");
+				throw createError(billChain === "mainnet" ? "BILL_NETWORK_MISMATCH" : "BILL_UNSUPPORTED_CHAIN", billChain);
 			}
 		}
 
@@ -1320,8 +1321,8 @@
 		if (!raw) {
 			throw createError("BILL_EMPTY");
 		}
-		if (raw.length > 200000) {
-			throw createError("BILL_UNSUPPORTED_FORMAT");
+		if (raw.length > MAX_BILL_JSON_CHARS) {
+			throw createError("BILL_TOO_LARGE", String(raw.length));
 		}
 		var obj;
 		try {
@@ -1343,10 +1344,16 @@
 		if (expectedChain && parsedChain && parsedChain !== String(expectedChain).trim().toLowerCase()) {
 			throw createError("BILL_CHAIN_MISMATCH", parsedChain);
 		}
-		if (!Array.isArray(obj["in"]) || obj["in"].length === 0) {
+		if (!Array.isArray(obj["in"])) {
+			throw createError("BILL_UNSUPPORTED_FORMAT");
+		}
+		if (obj["in"].length === 0) {
 			throw createError("NO_INPUTS");
 		}
-		if (!Array.isArray(obj.out) || obj.out.length === 0) {
+		if (!Array.isArray(obj.out)) {
+			throw createError("BILL_UNSUPPORTED_FORMAT");
+		}
+		if (obj.out.length === 0) {
 			throw createError("NO_OUTPUTS");
 		}
 
@@ -1384,6 +1391,7 @@
 		MAX_SATOSHIS: MAX_SATOSHIS,
 		MAX_BILL_INPUTS: MAX_BILL_INPUTS,
 		MAX_BILL_OUTPUTS: MAX_BILL_OUTPUTS,
+		MAX_BILL_JSON_CHARS: MAX_BILL_JSON_CHARS,
 		hexToBytes: hexToBytes,
 		bytesToHex: bytesToHex,
 		parseAmountToSats: parseAmountToSats,

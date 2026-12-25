@@ -236,19 +236,24 @@
 		INVALID_VOUT: "txErrInvalidVout",
 		DUPLICATE_OUTPOINT: "txErrDuplicateOutpoint",
 		INVALID_INPUT_AMOUNT: "txErrInvalidInputAmount",
+		INVALID_SCRIPT_TYPE: "txErrInvalidScriptType",
 		SEGWIT_REQUIRES_COMPRESSED: "txErrSegwitCompressed",
 		ADDRESS_EMPTY: "txErrAddressEmpty",
 		ADDRESS_INVALID: "txErrAddressInvalid",
 		ADDRESS_NETWORK_MISMATCH: "txErrAddressNetwork",
 		PRIVATE_KEY_AS_ADDRESS: "txErrWifInPublicField",
 		INVALID_OUTPUT_AMOUNT: "txErrInvalidOutputAmount",
+		INVALID_AMOUNT: "txErrInvalidAmount",
+		AMOUNT_OVERFLOW: "txErrAmountOverflow",
 		INSUFFICIENT_FUNDS: "txErrInsufficientFunds",
 		WATCH_ADDRESS_UNSUPPORTED_TYPE: "txErrWatchUnsupported",
 		BILL_EMPTY: "txErrBillEmpty",
 		BILL_INVALID_JSON: "txErrBillInvalidJson",
 		BILL_UNSUPPORTED_FORMAT: "txErrBillUnsupported",
+		BILL_TOO_LARGE: "txErrBillTooLarge",
 		BILL_TOO_MANY_INPUTS: "txErrBillTooManyInputs",
 		BILL_TOO_MANY_OUTPUTS: "txErrBillTooManyOutputs",
+		BILL_UNSUPPORTED_CHAIN: "txErrBillUnsupportedChain",
 		BILL_NETWORK_MISMATCH: "txErrBillNetwork",
 		BILL_CHAIN_MISMATCH: "txErrBillChainMismatch",
 		BILL_SCRIPT_MISMATCH: "txErrBillScriptMismatch",
@@ -316,19 +321,24 @@
 		return bwTest !== null ? bwTest : addrTest;
 	}
 
-	function formatError(err) {
+	function formatError(err, fallbackKey) {
 		if (!err) return "";
 		var code = err.code || "";
 		var key = ERROR_KEY_MAP[code];
 		if (key) {
 			var maxInputs = (global.TxSigner && global.TxSigner.MAX_BILL_INPUTS) || 200;
 			var maxOutputs = (global.TxSigner && global.TxSigner.MAX_BILL_OUTPUTS) || 200;
+			var maxBillChars = (global.TxSigner && global.TxSigner.MAX_BILL_JSON_CHARS) || 200000;
+			var maxVal = maxInputs;
+			if (code === "BILL_TOO_MANY_OUTPUTS") maxVal = maxOutputs;
+			else if (code === "BILL_TOO_LARGE") maxVal = maxBillChars.toLocaleString("en-US");
 			return t(key, {
 				detail: err.detail || "",
-				max: (code === "BILL_TOO_MANY_OUTPUTS") ? maxOutputs : maxInputs
+				billAddr: err.detail || "",
+				max: maxVal
 			});
 		}
-		return t("txErrSignFailed", { detail: err.message || String(err) });
+		return t(fallbackKey || "txErrOperationFailed", { detail: err.message || String(err) });
 	}
 
 	function escapeHtml(str) {
@@ -540,6 +550,18 @@
 		var onChange = isPrep ? updatePrepSummary : updateSummary;
 		if (addrInput) {
 			addrInput.addEventListener("input", function () {
+				var v = String(this.value || "").trim();
+				if (v && global.TxSigner && global.TxSigner.looksLikeWif && global.TxSigner.looksLikeWif(v)) {
+					this.value = "";
+					updateOutputAddrTag(row);
+					onChange();
+					if (isPrep) {
+						showPrepError("txprepbuilderr", t("txErrWifInPublicField"));
+					} else {
+						showSignError(t("txErrWifInPublicField"));
+					}
+					return;
+				}
 				updateOutputAddrTag(row);
 				onChange();
 			});
@@ -862,8 +884,11 @@
 					try { parsed = JSON.parse(txt); } catch (e) {}
 					if (resp.ok && parsed && parsed.data && parsed.data.transaction_hash) {
 						var verified = verifyReturnedTxid(parsed.data.transaction_hash, expectedTxid);
-						if (!verified) {
+						if (verified === false) {
 							return { ok: false, error: t("txErrBroadcastTxidMismatch") };
+						}
+						if (!verified) {
+							return { ok: false, error: t("txErrBroadcastBadResponse") };
 						}
 						return { ok: true, txid: verified };
 					}
@@ -1269,8 +1294,12 @@
 		if (!global.TxSigner) return;
 		var curTestnet = isTestnet();
 		var curChain = curTestnet ? getTestChain() : "mainnet";
-		if (prepState.isTestnet !== curTestnet || prepState.chain !== curChain) {
+		if (prepState.isTestnet !== curTestnet) {
 			showPrepError("txprepbuilderr", t("txErrBillNetwork"));
+			return;
+		}
+		if (prepState.chain !== curChain) {
+			showPrepError("txprepbuilderr", t("txErrBillChainMismatch", { detail: prepState.chain }));
 			return;
 		}
 		var selected = getSelectedPrepInputs();
@@ -1945,7 +1974,7 @@
 		} catch (err) {
 			lastSignedResult = null;
 			hideSignedResult();
-			showSignError(formatError(err));
+			showSignError(formatError(err, "txErrSignFailed"));
 		}
 	}
 

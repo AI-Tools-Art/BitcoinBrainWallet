@@ -757,6 +757,50 @@ out.cryptoChecks.billLimitsDedicatedCodesOk = (
     parseTooManyOutCode === "BILL_TOO_MANY_OUTPUTS"
 );
 
+var tooLargeCode = "", unkChainMainCode = "", unkChainTestCode = "", netChainMainCode = "";
+var nonArrInCode = "", nonArrOutCode = "", emptyInCode = "", emptyOutCode = "";
+var badScriptCode = "", overflowCode = "";
+try { TxSigner.parseUnsignedBill("{" + "x".repeat(200005) + "}", false); } catch (e) { tooLargeCode = e.code; }
+try {
+    TxSigner.createUnsignedBill({ isTestnet: false, chain: "regtest", inputs: [{ txid: "aa".repeat(32), vout: 0, valueSats: 10000, scriptType: "p2wpkh" }], outputs: [{ address: w2.segwitAddress, valueSats: 9000 }] });
+} catch (e) { unkChainMainCode = e.code + ":" + e.detail; }
+try {
+    TxSigner.createUnsignedBill({ isTestnet: true, chain: "regtest", inputs: [{ txid: "aa".repeat(32), vout: 0, valueSats: 10000, scriptType: "p2wpkh" }], outputs: [{ address: out.wallets[PASSPHRASES[1]].testComp.segwitAddress, valueSats: 9000 }] });
+} catch (e) { unkChainTestCode = e.code + ":" + e.detail; }
+try {
+    TxSigner.createUnsignedBill({ isTestnet: false, chain: "testnet4", inputs: [{ txid: "aa".repeat(32), vout: 0, valueSats: 10000, scriptType: "p2wpkh" }], outputs: [{ address: w2.segwitAddress, valueSats: 9000 }] });
+} catch (e) { netChainMainCode = e.code; }
+try { TxSigner.parseUnsignedBill(JSON.stringify({ v: 1, t: "bbw-tx", net: "main", "in": "bad", out: [] }), false); } catch (e) { nonArrInCode = e.code; }
+try { TxSigner.parseUnsignedBill(JSON.stringify({ v: 1, t: "bbw-tx", net: "main", "in": [{ txid: "aa".repeat(32), vout: 0, sats: 10000, type: "p2wpkh" }], out: 123 }), false); } catch (e) { nonArrOutCode = e.code; }
+try { TxSigner.parseUnsignedBill(JSON.stringify({ v: 1, t: "bbw-tx", net: "main", "in": [], out: [{ addr: w2.segwitAddress, sats: 9000 }] }), false); } catch (e) { emptyInCode = e.code; }
+try { TxSigner.parseUnsignedBill(JSON.stringify({ v: 1, t: "bbw-tx", net: "main", "in": [{ txid: "aa".repeat(32), vout: 0, sats: 10000, type: "p2wpkh" }], out: [] }), false); } catch (e) { emptyOutCode = e.code; }
+try {
+    TxSigner.createUnsignedBill({ isTestnet: false, chain: "mainnet", inputs: [{ txid: "aa".repeat(32), vout: 0, valueSats: 10000, scriptType: "p2tr" }], outputs: [{ address: w2.segwitAddress, valueSats: 9000 }] });
+} catch (e) { badScriptCode = e.code + ":" + e.detail; }
+try {
+    TxSigner.createUnsignedBill({
+        isTestnet: false, chain: "mainnet",
+        inputs: [
+            { txid: "aa".repeat(32), vout: 0, valueSats: 1500000000000000, scriptType: "p2wpkh" },
+            { txid: "bb".repeat(32), vout: 0, valueSats: 1500000000000000, scriptType: "p2wpkh" }
+        ],
+        outputs: [{ address: w2.segwitAddress, valueSats: 9000 }]
+    });
+} catch (e) { overflowCode = e.code; }
+out.cryptoChecks.errorCodeAuditOk = (
+    TxSigner.MAX_BILL_JSON_CHARS === 200000 &&
+    tooLargeCode === "BILL_TOO_LARGE" &&
+    unkChainMainCode === "BILL_UNSUPPORTED_CHAIN:regtest" &&
+    unkChainTestCode === "BILL_UNSUPPORTED_CHAIN:regtest" &&
+    netChainMainCode === "BILL_NETWORK_MISMATCH" &&
+    nonArrInCode === "BILL_UNSUPPORTED_FORMAT" &&
+    nonArrOutCode === "BILL_UNSUPPORTED_FORMAT" &&
+    emptyInCode === "NO_INPUTS" &&
+    emptyOutCode === "NO_OUTPUTS" &&
+    badScriptCode === "INVALID_SCRIPT_TYPE:1" &&
+    overflowCode === "AMOUNT_OVERFLOW"
+);
+
 var nonMinVarIntRej = false;
 try {
     // version(4) + non-minimal vinCount(fd 01 00) + minimal tx tail
@@ -1212,6 +1256,41 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 var impErrTxt = document.getElementById("tximportstatus").textContent;
                 assert(impErrTxt.indexOf("200") !== -1 && impErrTxt.indexOf("201") !== -1, "Must show dedicated 200/201 limit error, got " + impErrTxt);
                 assert(impErrTxt.indexOf("不支持的账单格式") === -1, "Must NOT misreport unsupported format error");
+
+                // 验证其他拆出的独立错误码在 UI 层均精确展示（不误报「签名失败」或「不支持的账单格式」）
+                assert(TxUI.importBillJson("{{" + "x".repeat(200005) + "}}") === false, "Oversized bill must fail");
+                var tooLargeErr = document.getElementById("tximportstatus").textContent;
+                assert(tooLargeErr.indexOf("200,000") !== -1 && tooLargeErr.indexOf("不支持的账单格式") === -1 && tooLargeErr.indexOf("签名失败") === -1, "Must show BILL_TOO_LARGE error, got " + tooLargeErr);
+
+                var badScriptBill = JSON.stringify({{
+                    v: 1, t: "bbw-tx", net: "main", chain: "mainnet",
+                    "in": [{{ txid: "aa".repeat(32), vout: 0, sats: 10000, type: "p2tr" }}],
+                    out: [{{ addr: DST1, sats: 9000 }}]
+                }});
+                assert(TxUI.importBillJson(badScriptBill) === false, "Invalid scriptType bill must fail");
+                var badScriptErr = document.getElementById("tximportstatus").textContent;
+                assert(badScriptErr.indexOf("p2wpkh") !== -1 && badScriptErr.indexOf("签名失败") === -1, "Must show dedicated scriptType error, got " + badScriptErr);
+
+                var overflowBill = JSON.stringify({{
+                    v: 1, t: "bbw-tx", net: "main", chain: "mainnet",
+                    "in": [
+                        {{ txid: "aa".repeat(32), vout: 0, sats: 1500000000000000, type: "p2wpkh" }},
+                        {{ txid: "bb".repeat(32), vout: 0, sats: 1500000000000000, type: "p2wpkh" }}
+                    ],
+                    out: [{{ addr: DST1, sats: 9000 }}]
+                }});
+                assert(TxUI.importBillJson(overflowBill) === false, "Overflow bill must fail");
+                var overflowErr = document.getElementById("tximportstatus").textContent;
+                assert(overflowErr.indexOf("21,000,000") !== -1 && overflowErr.indexOf("签名失败") === -1, "Must show dedicated overflow error, got " + overflowErr);
+
+                // 验证步骤 ① 输出地址栏误贴 WIF 私钥也会立即清空并告警（与文案一致）
+                var prepOutAddrEl = document.querySelector("#txprepoutlist .tx-out-addr");
+                prepOutAddrEl.value = SRC_WIF;
+                prepOutAddrEl.dispatchEvent(new Event("input"));
+                assert(prepOutAddrEl.value === "", "WIF pasted into output address must be immediately cleared");
+                var outWifErr = document.getElementById("txprepbuilderr").textContent;
+                assert(outWifErr.indexOf("WIF") !== -1 && outWifErr.indexOf(SRC_WIF) === -1, "Output WIF warning must appear without echoing WIF");
+
                 document.getElementById("tximportclearbtn").click();
                 window.fetch = savedMainFetch;
 
@@ -1381,6 +1460,19 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     var spoofRes = document.getElementById("txbroadcastresult");
                     assert(spoofRes.classList.contains("error"), "Bad/spoofed broadcast response must fail for " + badNodes[bn] + ": " + spoofRes.textContent);
                 }}
+
+                // 验证 blockchair 返回非 64 位 hex 的 transaction_hash 时报异常响应而非 TXID 不一致
+                window.fetch = function (url, opts) {{
+                    if (url === "https://api.blockchair.com/bitcoin/push/transaction" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({{ data: {{ transaction_hash: "not-a-valid-txid" }} }})) }});
+                    }}
+                    return realMockFetch(url, opts);
+                }};
+                document.getElementById("txbroadcastnode").value = "blockchair";
+                document.getElementById("txbroadcastbtn").click();
+                await tick(60);
+                var bcBadHashTxt = document.getElementById("txbroadcastresult").textContent;
+                assert(bcBadHashTxt.indexOf("异常内容") !== -1 && bcBadHashTxt.indexOf("不一致") === -1, "Blockchair non-hex hash must report bad response, got " + bcBadHashTxt);
                 window.fetch = realMockFetch;
 
                 // 前往第 ③ 步链上广播
