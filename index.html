@@ -319,12 +319,12 @@
 			<div id="txarea" class="walletarea txarea tab-hidden" role="tabpanel" aria-labelledby="tabtxsigner">
 				<!-- 三步切换导航栏：联网准备 -> 离线签名 -> 链上广播 -->
 				<div class="tx-stepper-bar" role="tablist" aria-label="Transaction workflow">
-					<button type="button" id="txstepbtnprep" class="tx-step-btn" role="tab" aria-selected="false" aria-controls="txpanelprep">
+					<button type="button" id="txstepbtnprep" class="tx-step-btn active" role="tab" aria-selected="true" aria-controls="txpanelprep">
 						<span class="tx-step-text" data-i18n="txStep1">① 联网准备账单</span>
 						<span class="tx-step-pill pill-online" data-i18n="txStepTagOnline">联网端</span>
 					</button>
 					<span class="tx-step-arrow" aria-hidden="true">→</span>
-					<button type="button" id="txstepbtnsign" class="tx-step-btn active" role="tab" aria-selected="true" aria-controls="txpanelsign">
+					<button type="button" id="txstepbtnsign" class="tx-step-btn" role="tab" aria-selected="false" aria-controls="txpanelsign">
 						<span class="tx-step-text" data-i18n="txStep2">② 离线确认与签名</span>
 						<span class="tx-step-pill pill-offline" data-i18n="txStepTagOffline">离线端</span>
 					</button>
@@ -335,8 +335,8 @@
 					</button>
 				</div>
 
-				<!-- 步骤 ①：联网准备待签名账单（仅公开地址，绝不接触私钥） -->
-				<div id="txpanelprep" class="tx-section tx-prep-section tx-step-hidden" role="tabpanel" aria-labelledby="txstepbtnprep">
+				<!-- 步骤 ①：联网准备待签名账单（默认显示 · 仅公开地址，绝不接触私钥） -->
+				<div id="txpanelprep" class="tx-section tx-prep-section" role="tabpanel" aria-labelledby="txstepbtnprep">
 					<div class="tx-section-header">
 						<h3 class="tx-section-title" data-i18n="txPrepSectionTitle">联网准备待签名账单（观察模式）</h3>
 						<span class="tx-section-badge badge-broadcast" data-i18n="txPrepSectionBadge">仅填公开地址 · 绝不接触私钥</span>
@@ -453,8 +453,8 @@
 					</div>
 				</div>
 
-				<!-- 步骤 ②：离线确认与签名（默认显示 · 100% 本地零联网） -->
-				<div id="txpanelsign" class="tx-section tx-sign-section" role="tabpanel" aria-labelledby="txstepbtnsign">
+				<!-- 步骤 ②：离线确认与签名（100% 本地零联网） -->
+				<div id="txpanelsign" class="tx-section tx-sign-section tx-step-hidden" role="tabpanel" aria-labelledby="txstepbtnsign">
 					<div class="tx-section-header">
 						<h3 class="tx-section-title" data-i18n="txSignSectionTitle">离线确认与签名</h3>
 						<span class="tx-section-badge badge-offline" data-i18n="txSignSectionBadge">100% 本地离线 · 零联网</span>

@@ -254,8 +254,13 @@
 		BROADCAST_NETWORK_MISMATCH: "txErrBroadcastNetworkMismatch"
 	};
 
+	function getDefaultStep() {
+		var isStandalone = !!(document.documentElement && document.documentElement.getAttribute("data-standalone") === "true");
+		return isStandalone ? "sign" : "prep";
+	}
+
 	var currentTab = "brain";
-	var currentStep = "sign"; // "prep" | "sign" | "broad"
+	var currentStep = getDefaultStep(); // "prep" | "sign" | "broad"
 	var currentUnit = "btc";  // "btc" | "sat"
 	var currentKeyInfo = null;
 	var importedFromAddress = "";
@@ -448,7 +453,7 @@
 			broad: { btn: document.getElementById("txstepbtnbroad"), panel: document.getElementById("txpanelbroad") }
 		};
 		if (!map.prep.panel || !map.sign.panel || !map.broad.panel) return;
-		currentStep = map[stepName] ? stepName : "sign";
+		currentStep = map[stepName] ? stepName : getDefaultStep();
 
 		for (var k in map) {
 			if (!Object.prototype.hasOwnProperty.call(map, k)) continue;
@@ -2587,6 +2592,7 @@
 					}
 					if (wShow) wShow.checked = false;
 					onWifChanged();
+					switchStep(getDefaultStep());
 				}
 				refreshRowIndices();
 				updateSummary();
@@ -2596,6 +2602,7 @@
 		}
 
 		refreshRowIndices();
+		switchStep(getDefaultStep());
 		setManualDrawerOpen(false);
 		updateSummary();
 		updateEnvNotices();

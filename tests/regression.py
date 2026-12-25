@@ -1021,9 +1021,12 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     return Promise.reject(new Error("Unexpected mocked mainnet URL: " + url));
                 }};
 
-                // 切换到「离线签名 & 广播」-> 第 ① 步
+                // 切换到「离线签名 & 广播」-> 默认应选中第 ① 步「联网准备账单」
                 document.getElementById("tabtxsigner").click();
-                document.getElementById("txstepbtnprep").click();
+                assert(document.getElementById("txstepbtnprep").classList.contains("active"), "Step 1 button must be active by default");
+                assert(document.getElementById("txstepbtnprep").getAttribute("aria-selected") === "true", "Step 1 button aria-selected must be true");
+                assert(!document.getElementById("txpanelprep").classList.contains("tx-step-hidden"), "Step 1 panel must be visible by default");
+                assert(document.getElementById("txpanelsign").classList.contains("tx-step-hidden"), "Step 2 panel must be hidden by default");
 
                 // 防误贴私钥：在联网第 ① 步公开地址框粘贴 WIF 私钥 -> 立即自动清空、零网络请求、不回显私钥！
                 fetchLog = [];
@@ -1259,6 +1262,9 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 // 从主网切换到「水龙头测试网」
                 document.getElementById("netbtnfaucet").click();
                 assert(BrainWallet.isTestnet() === true, "Switched to testnet");
+                assert(document.getElementById("txstepbtnprep").classList.contains("active"), "Switching to Faucet Testnet resets tx step to Step 1");
+                assert(!document.getElementById("txpanelprep").classList.contains("tx-step-hidden"), "Step 1 panel visible after switching to Faucet Testnet");
+                assert(document.getElementById("txpanelsign").classList.contains("tx-step-hidden"), "Step 2 panel hidden after switching to Faucet Testnet");
                 assert(document.getElementById("brainpassphraseshow").checked === true, "Show passphrase remains checked by default in Faucet Testnet");
                 assert(document.getElementById("brainpassphrase").getAttribute("type") === "text", "Passphrase remains text in Faucet Testnet");
                 assert(document.body.classList.contains("is-testnet"), "body.is-testnet set");
@@ -1583,6 +1589,9 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     assert(getComputedStyle(document.getElementById("testnet")).display === "none", "Testnet banner hidden in export");
                     assert(document.getElementById("protocolstatus").className === "status-good", "file:// status-good shown");
                     assert(document.getElementById("downloadoffline") === null, "No download button inside offline file");
+                    assert(document.getElementById("txstepbtnsign").classList.contains("active"), "Standalone offline export defaults to Step 2");
+                    assert(!document.getElementById("txpanelsign").classList.contains("tx-step-hidden"), "Standalone offline export Step 2 panel visible");
+                    assert(document.getElementById("txpanelprep").classList.contains("tx-step-hidden"), "Standalone offline export Step 1 panel hidden");
 
                     // 在完全离线的 file:// 单文件里生成主网脑钱包 + 离线签名一笔主网交易
                     document.getElementById("brainpassphrase").value = {json.dumps("Regression Mainnet Source Passphrase 2026!@#")};
