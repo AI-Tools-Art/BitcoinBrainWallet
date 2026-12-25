@@ -53,7 +53,7 @@
 				segwitNoteUncompressed: "未生成：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）。如需生成隔离见证地址，请勾选上方「压缩地址？」。",
 				compressedSegwitHint: "提示：只有压缩地址格式支持隔离见证地址（P2WPKH / bc1q）",
 				statusLocal: "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）",
-				statusOnline: "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开",
+				statusOnline: "⚠ 当前通过网络协议运行，建议将本工具下载离线单文件版到本地后断网离线打开",
 				exportFileProtocolAlert:
 					"当前处于本地 file:// 文件模式，浏览器安全策略会阻止读取同级脚本文件进行打包。\n\n" +
 					"• 如需下载单文件离线版 (.html)，请通过 GitHub Pages（或本地 HTTP 服务）打开本页面后点击此按钮。\n" +
@@ -297,7 +297,7 @@
 				segwitNoteUncompressed: "Not generated: Only the compressed address format supports SegWit (P2WPKH / bc1q) addresses. Check \"Compressed Address?\" above to generate a SegWit address.",
 				compressedSegwitHint: "Note: Only compressed address format supports SegWit (P2WPKH / bc1q) addresses",
 				statusLocal: "✔ Running locally via file:// (recommended for offline private key security)",
-				statusOnline: "⚠ Running over a network protocol. Save this tool locally and open it offline on an air-gapped device.",
+				statusOnline: "⚠ Running over a network protocol. Download the offline single-file edition (.html) locally and open it offline on an air-gapped device.",
 				exportFileProtocolAlert:
 					"Currently running in local file:// mode. Browser security policies block fetching sibling scripts for bundling.\n\n" +
 					"• To download the standalone offline file (.html), open this page via GitHub Pages (or a local HTTP server) and click this button.\n" +
@@ -541,7 +541,7 @@
 				segwitNoteUncompressed: "Non générée : seul le format d'adresse compressée prend en charge les adresses SegWit (P2WPKH / bc1q). Cochez « Adresse compressée ? » ci-dessus pour générer une adresse SegWit.",
 				compressedSegwitHint: "Remarque : seul le format d'adresse compressée prend en charge les adresses SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ Exécution en mode fichier local file:// (recommandé hors ligne pour la sécurité de vos clés)",
-				statusOnline: "⚠ Exécution via un protocole réseau. Enregistrez cet outil localement et ouvrez-le hors ligne.",
+				statusOnline: "⚠ Exécution via un protocole réseau. Téléchargez la version autonome hors ligne (.html) localement et ouvrez-la sans connexion.",
 				exportFileProtocolAlert:
 					"Exécution actuelle en mode fichier local file://. Les règles de sécurité du navigateur bloquent le chargement des scripts locaux pour l'empaquetage.\n\n" +
 					"• Pour télécharger le fichier autonome hors ligne (.html), ouvrez cette page via GitHub Pages (ou un serveur HTTP local).\n" +
@@ -785,7 +785,7 @@
 				segwitNoteUncompressed: "Не создан: только сжатый формат адреса поддерживает адреса SegWit (P2WPKH / bc1q). Отметьте «Сжатый адрес?» выше, чтобы сгенерировать SegWit-адрес.",
 				compressedSegwitHint: "Примечание: только сжатый формат адреса поддерживает SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ Запущено локально через file:// (рекомендуется для офлайн-безопасности приватного ключа)",
-				statusOnline: "⚠ Запущено по сетевому протоколу. Сохраните инструмент локально и откройте его без подключения к сети.",
+				statusOnline: "⚠ Запущено по сетевому протоколу. Скачайте единый офлайн-файл (.html) локально и откройте его без подключения к сети.",
 				exportFileProtocolAlert:
 					"Текущий режим — локальный file://. Политика безопасности браузера блокирует чтение локальных скриптов для упаковки.\n\n" +
 					"• Чтобы скачать единый офлайн-файл (.html), откройте страницу через GitHub Pages (или локальный HTTP-сервер).\n" +
@@ -1029,7 +1029,7 @@
 				segwitNoteUncompressed: "No generada: solo el formato de dirección comprimida admite direcciones SegWit (P2WPKH / bc1q). Marca «¿Dirección comprimida?» arriba para generar una dirección SegWit.",
 				compressedSegwitHint: "Nota: solo el formato de dirección comprimida admite direcciones SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ Ejecutándose en modo archivo local file:// (recomendado sin conexión para proteger tu clave privada)",
-				statusOnline: "⚠ Ejecutándose mediante un protocolo de red. Guarda esta herramienta localmente y ábrela sin conexión.",
+				statusOnline: "⚠ Ejecutándose mediante un protocolo de red. Descarga la versión sin conexión en un solo archivo (.html) localmente y ábrela sin internet.",
 				exportFileProtocolAlert:
 					"Actualmente en modo archivo local file://. La política de seguridad del navegador impide leer scripts locales para empaquetar.\n\n" +
 					"• Para descargar el archivo autónomo sin conexión (.html), abre esta página desde GitHub Pages (o un servidor HTTP local).\n" +
@@ -1273,7 +1273,7 @@
 				segwitNoteUncompressed: "لم يُنشأ: يدعم تنسيق العنوان المضغوط فقط عناوين SegWit (P2WPKH / bc1q). حدّد «عنوان مضغوط؟» أعلاه لتوليد عنوان SegWit.",
 				compressedSegwitHint: "ملاحظة: يدعم تنسيق العنوان المضغوط فقط عناوين SegWit (P2WPKH / bc1q)",
 				statusLocal: "✔ يعمل حالياً في وضع الملف المحلي file:// (موصى به دون اتصال لضمان أمان المفتاح الخاص)",
-				statusOnline: "⚠ يعمل حالياً عبر بروتوكول شبكة. يُنصح بحفظ هذه الأداة محلياً وفتحها على جهاز غير متصل بالإنترنت.",
+				statusOnline: "⚠ يعمل حالياً عبر بروتوكول شبكة. يُنصح بتنزيل النسخة المستقلة بملف واحد (.html) محلياً وفتحها على جهاز غير متصل بالإنترنت.",
 				exportFileProtocolAlert:
 					"يعمل حالياً في وضع الملف المحلي file://، وتمنع سياسة أمان المتصفح قراءة ملفات السكربت المجاورة لحزمها.\n\n" +
 					"• لتنزيل ملف واحد مستقل للعمل دون اتصال (.html)، افتح هذه الصفحة عبر GitHub Pages (أو خادم HTTP محلي) واضغط على هذا الزر.\n" +

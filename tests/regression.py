@@ -898,6 +898,11 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 document.getElementById("brainview").click();
                 assert(getComputedStyle(document.getElementById("brainweakwarn")).display === "none", "Weak warning cleared for strong key");
 
+                // 校验语言国旗顺序（阿联酋 🇦🇪 紧跟美国 🇺🇸 之后）及在线提示文案
+                var flagOrder = Array.from(document.querySelectorAll("#langswitcher .lang-btn[data-lang]")).map(b => b.getAttribute("data-lang"));
+                assert(JSON.stringify(flagOrder) === JSON.stringify(["zh", "en", "ar", "fr", "ru", "es"]), "Flag order mismatch: " + flagOrder);
+                assert(document.getElementById("protocolstatus").textContent.indexOf("下载离线单文件版到本地后断网离线打开") !== -1, "Online status wording mismatch");
+
                 // 切换全部 6 种语言，校验阿拉伯语 RTL
                 var langs = ["en", "fr", "ru", "es", "ar", "zh"];
                 for (var i = 0; i < langs.length; i++) {{
@@ -1328,8 +1333,14 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 // 恢复浏览器原生 fetch，用于验证真实公网 Testnet4 / Mutinynet API + CORS
                 window.fetch = window.__origFetch;
 
-                // 切到水龙头模式，检查 4 条演练链切换与水龙头链接
+                // 切到水龙头模式，检查 4 条演练链切换与水龙头链接（Testnet4 顺序：coinfaucet.eu -> testnet4.info -> mempool.space Faucet，无重复）
                 document.getElementById("netbtnfaucet").click();
+                var t4Links = Array.from(document.querySelectorAll("#faucetlinks a.faucet-link")).map(a => a.getAttribute("href"));
+                assert(JSON.stringify(t4Links) === JSON.stringify([
+                    "https://coinfaucet.eu/en/btc-testnet4/",
+                    "https://testnet4.info/",
+                    "https://mempool.space/testnet4/faucet"
+                ]), "Testnet4 faucet links mismatch: " + JSON.stringify(t4Links));
                 var chains = ["testnet4", "mutinynet", "testnet3", "signet"];
                 for (var c = 0; c < chains.length; c++) {{
                     document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="' + chains[c] + '"]').click();

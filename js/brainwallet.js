@@ -14,7 +14,7 @@
 		copyBtn: "复制",
 		copiedBtn: "已复制",
 		statusLocal: "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）",
-		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具保存到本地后断网离线打开"
+		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具下载离线单文件版到本地后断网离线打开"
 	};
 
 	function t(key, params) {
@@ -91,10 +91,11 @@
 		testnet4: {
 			id: "testnet4",
 			faucets: [
-				{ label: "mempool.space Testnet4 Faucet ↗", url: "https://mempool.space/testnet4/faucet" },
-				{ label: "coinfaucet.eu (Testnet4) ↗", url: "https://coinfaucet.eu/en/btc-testnet4/" }
+				{ label: "coinfaucet.eu (Testnet4) ↗", url: "https://coinfaucet.eu/en/btc-testnet4/" },
+				{ label: "testnet4.info ↗", url: "https://testnet4.info/" },
+				{ label: "mempool.space Testnet4 Faucet ↗", url: "https://mempool.space/testnet4/faucet" }
 			],
-			explorer: { label: "mempool.space/testnet4 ↗", url: "https://mempool.space/testnet4" }
+			explorer: null
 		},
 		mutinynet: {
 			id: "mutinynet",
