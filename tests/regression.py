@@ -1050,11 +1050,19 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(JSON.stringify(flagOrder) === JSON.stringify(["zh", "en", "ar", "fr", "ru", "es"]), "Flag order mismatch: " + flagOrder);
                 assert(document.getElementById("protocolstatus").textContent.indexOf("下载离线单文件版到本地后断网离线打开") !== -1, "Online status wording mismatch");
 
+                // 校验脑钱包主 Tab 带有「离线端」标签，且切换语言时同步翻译
+                var brainOfflinePill = document.querySelector("#tabbrainwallet .panel-tab-pill");
+                assert(brainOfflinePill && brainOfflinePill.classList.contains("pill-offline"), "Brain wallet tab must include offline pill");
+                assert(brainOfflinePill.textContent.trim() === "离线端", "Brain wallet offline pill zh text mismatch: " + brainOfflinePill.textContent);
+
                 // 切换全部 6 种语言，校验阿拉伯语 RTL
                 var langs = ["en", "fr", "ru", "es", "ar", "zh"];
                 for (var i = 0; i < langs.length; i++) {{
                     var btn = document.querySelector('.lang-btn[data-lang="' + langs[i] + '"]');
                     btn.click();
+                    if (langs[i] === "en") {{
+                        assert(brainOfflinePill.textContent.trim() === "Offline", "Brain wallet offline pill en text mismatch: " + brainOfflinePill.textContent);
+                    }}
                     if (langs[i] === "ar") {{
                         assert(document.documentElement.getAttribute("dir") === "rtl", "Arabic must set dir=rtl");
                     }} else {{
