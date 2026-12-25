@@ -584,19 +584,18 @@
 			resetCopyButtons();
 		},
 
-		// 退出页面或进入浏览器 bfcache 时彻底擦除口令、私钥与派生展示
+		// 退出页面、进入浏览器 bfcache 或主网/测试网切换时彻底擦除口令、私钥与派生展示，并保持默认勾选「显示口令？」
 		wipeAllSecrets: function () {
 			var passphraseInput = document.getElementById("brainpassphrase");
 			var confirmInput = document.getElementById("brainpassphraseconfirm");
 			var showCheckbox = document.getElementById("brainpassphraseshow");
 			if (passphraseInput) {
 				passphraseInput.value = "";
-				passphraseInput.setAttribute("type", "password");
 			}
 			if (confirmInput) confirmInput.value = "";
 			if (showCheckbox) {
-				showCheckbox.checked = false;
-				BrainWallet.showToggle(false);
+				showCheckbox.checked = true;
+				BrainWallet.showToggle(true);
 			}
 			BrainWallet.clear();
 			BrainWallet.updateEntropy();
@@ -673,6 +672,7 @@
 			showCheckbox.addEventListener("change", function () {
 				BrainWallet.showToggle(this.checked);
 			});
+			BrainWallet.showToggle(!!showCheckbox.checked);
 
 			if (compressedCheckbox) {
 				compressedCheckbox.addEventListener("change", function () {

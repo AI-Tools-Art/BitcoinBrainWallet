@@ -844,6 +844,18 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(document.getElementById("netbtnmainnet").classList.contains("active"), "Mainnet button active");
                 assert(getComputedStyle(document.getElementById("testnet")).display === "none", "Testnet banner hidden");
                 assert(document.getElementById("braincompressed").checked === true, "Compressed checked by default");
+                assert(document.getElementById("brainpassphraseshow").checked === true, "Show passphrase checked by default on Mainnet");
+                assert(document.getElementById("brainpassphrase").getAttribute("type") === "text", "Passphrase visible by default");
+                assert(document.getElementById("brainconfirmrow").classList.contains("is-hidden"), "Confirm row hidden when show passphrase checked");
+                // 验证手动取消勾选「显示口令？」可恢复密码掩码与确认框，再勾回
+                var showChk = document.getElementById("brainpassphraseshow");
+                showChk.checked = false;
+                showChk.dispatchEvent(new Event("change"));
+                assert(document.getElementById("brainpassphrase").getAttribute("type") === "password", "Unchecking hides passphrase");
+                assert(!document.getElementById("brainconfirmrow").classList.contains("is-hidden"), "Unchecking shows confirm row");
+                showChk.checked = true;
+                showChk.dispatchEvent(new Event("change"));
+                assert(document.getElementById("brainpassphrase").getAttribute("type") === "text", "Rechecking shows passphrase");
                 assert(document.getElementById("txprepenv").textContent.indexOf("[主网 BTC]") === 0, "Prep env shows [主网 BTC]");
 
                 // 检查 4 家主网节点选项与主网推送链接
@@ -1247,6 +1259,8 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 // 从主网切换到「水龙头测试网」
                 document.getElementById("netbtnfaucet").click();
                 assert(BrainWallet.isTestnet() === true, "Switched to testnet");
+                assert(document.getElementById("brainpassphraseshow").checked === true, "Show passphrase remains checked by default in Faucet Testnet");
+                assert(document.getElementById("brainpassphrase").getAttribute("type") === "text", "Passphrase remains text in Faucet Testnet");
                 assert(document.body.classList.contains("is-testnet"), "body.is-testnet set");
                 assert(getComputedStyle(document.getElementById("testnet")).display === "block", "Faucet banner visible");
                 // 严格密钥隔离：切入水龙头测试网后，主网口令、确认口令、脑钱包派生结果、WIF 必须全部立即擦除，绝不重算为 tb1q / c...！
@@ -1564,6 +1578,8 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     function assert(cond, msg) {{ if (!cond) throw new Error(msg); }}
                     assert(location.protocol === "file:", "Running under file://");
                     assert(BrainWallet.isTestnet() === false, "Standalone export MUST boot in Mainnet BTC mode");
+                    assert(document.getElementById("brainpassphraseshow").checked === true, "Standalone export has show passphrase checked by default");
+                    assert(document.getElementById("brainpassphrase").getAttribute("type") === "text", "Standalone export passphrase input is text by default");
                     assert(getComputedStyle(document.getElementById("testnet")).display === "none", "Testnet banner hidden in export");
                     assert(document.getElementById("protocolstatus").className === "status-good", "file:// status-good shown");
                     assert(document.getElementById("downloadoffline") === null, "No download button inside offline file");

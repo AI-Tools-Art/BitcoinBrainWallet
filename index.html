@@ -129,11 +129,11 @@
 						<div class="field-header">
 							<label id="brainlabelenterpassphrase" class="label" for="brainpassphrase" data-i18n="passphrase">口令</label>
 							<label class="checkbox-group toggle-chip" id="brainlabelshow" for="brainpassphraseshow">
-								<input type="checkbox" id="brainpassphraseshow">
+								<input type="checkbox" id="brainpassphraseshow" checked>
 								<span data-i18n="showPassphrase">显示口令？</span>
 							</label>
 						</div>
-						<input tabindex="1" type="password" id="brainpassphrase" class="text-input" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="请输入至少 15 个字符的高随机性口令（支持中英文、数字与符号）" data-i18n-placeholder="passphrasePlaceholder">
+						<input tabindex="1" type="text" id="brainpassphrase" class="text-input" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="请输入至少 15 个字符的高随机性口令（支持中英文、数字与符号）" data-i18n-placeholder="passphrasePlaceholder">
 					</div>
 
 					<div class="entropy-row">
@@ -190,11 +190,11 @@
 						</div>
 					</div>
 
-					<div class="form-field" id="brainconfirmrow">
+					<div class="form-field is-hidden" id="brainconfirmrow">
 						<div class="field-header">
-							<label class="label" id="brainlabelconfirm" for="brainpassphraseconfirm" data-i18n="confirmPassphrase">口令确认</label>
+							<label class="label hidden-row" id="brainlabelconfirm" for="brainpassphraseconfirm" data-i18n="confirmPassphrase">口令确认</label>
 						</div>
-						<input tabindex="2" type="password" id="brainpassphraseconfirm" class="text-input" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="请再次输入相同口令以防拼写错误" data-i18n-placeholder="confirmPlaceholder">
+						<input tabindex="2" type="password" id="brainpassphraseconfirm" class="text-input hidden-row" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="请再次输入相同口令以防拼写错误" data-i18n-placeholder="confirmPlaceholder">
 					</div>
 
 					<div class="action-bar">

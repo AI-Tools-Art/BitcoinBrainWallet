@@ -161,30 +161,30 @@
 		if (passphraseInput) {
 			passphraseInput.value = "";
 			passphraseInput.setAttribute("value", "");
-			passphraseInput.setAttribute("type", "password");
+			passphraseInput.setAttribute("type", "text");
 		}
 
 		var confirmInput = root.querySelector("#brainpassphraseconfirm");
 		if (confirmInput) {
 			confirmInput.value = "";
 			confirmInput.setAttribute("value", "");
-			confirmInput.classList.remove("hidden-row");
+			confirmInput.classList.add("hidden-row");
 		}
 
 		var confirmLabel = root.querySelector("#brainlabelconfirm");
 		if (confirmLabel) {
-			confirmLabel.classList.remove("hidden-row");
+			confirmLabel.classList.add("hidden-row");
 		}
 
 		var confirmRow = root.querySelector("#brainconfirmrow");
 		if (confirmRow) {
-			confirmRow.classList.remove("is-hidden");
+			confirmRow.classList.add("is-hidden");
 		}
 
 		var showCheckbox = root.querySelector("#brainpassphraseshow");
 		if (showCheckbox) {
-			showCheckbox.checked = false;
-			showCheckbox.removeAttribute("checked");
+			showCheckbox.checked = true;
+			showCheckbox.setAttribute("checked", "");
 		}
 
 		var compressedCheckbox = root.querySelector("#braincompressed");
