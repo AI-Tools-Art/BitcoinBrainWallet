@@ -863,9 +863,31 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(JSON.stringify(prepOpts) === JSON.stringify(["mempool","blockstream","blockchain","blockchair"]), "Mainnet providers: " + prepOpts);
                 assert(document.getElementById("txlinkmempool").getAttribute("href") === "https://mempool.space/tx/push", "Mainnet push link");
 
-                // 输入口令并触发实时熵值测算
+                // 验证主网口令最低长度校验：24 字符拦截、25 字符放行
                 var ppEl = document.getElementById("brainpassphrase");
                 var cfEl = document.getElementById("brainpassphraseconfirm");
+                assert(BrainWallet.getMinPassphraseLength() === 25, "Mainnet min passphrase length must be 25");
+                var origAlertMain = window.alert;
+                var mainAlerts = [];
+                window.alert = function (msg) {{ mainAlerts.push(String(msg)); }};
+                try {{
+                    ppEl.value = "X9#kM2$pQ7!vR4&zL8@wB5^d"; // 24 chars
+                    ppEl.dispatchEvent(new Event("input"));
+                    assert(document.getElementById("entropyhint").textContent.indexOf("25") !== -1, "Mainnet 24-char entropy hint must mention 25");
+                    document.getElementById("brainview").click();
+                    assert(mainAlerts.length === 1 && mainAlerts[0].indexOf("25") !== -1, "Mainnet 24-char passphrase must alert with 25");
+                    assert(!document.getElementById("brainkeyarea").classList.contains("visible"), "Mainnet 24-char passphrase must not derive wallet");
+
+                    ppEl.value = "X9#kM2$pQ7!vR4&zL8@wB5^dN"; // 25 chars
+                    ppEl.dispatchEvent(new Event("input"));
+                    document.getElementById("brainview").click();
+                    assert(mainAlerts.length === 1, "Mainnet 25-char passphrase must not alert");
+                    assert(document.getElementById("brainkeyarea").classList.contains("visible"), "Mainnet 25-char passphrase must derive wallet");
+                }} finally {{
+                    window.alert = origAlertMain;
+                }}
+
+                // 输入口令并触发实时熵值测算
                 ppEl.value = {json.dumps("Regression Mainnet Source Passphrase 2026!@#")};
                 ppEl.dispatchEvent(new Event("input"));
                 cfEl.value = ppEl.value;
@@ -1408,9 +1430,32 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     liveChecks.mutinynet = "OK (" + items2 + " live UTXOs on " + mutTargetAddr.slice(0, 14) + "...)";
                 }}
 
-                // 3) 完整 Testnet4 水龙头演练全流程闭环（脑钱包生成 tb1q -> 一键填入 -> 模拟水龙头入账 -> 账单 -> 离线签名 -> 广播）
+                // 3) 完整 Testnet4 水龙头演练全流程闭环（先验测试网 5 字符最低门槛，再脑钱包生成 tb1q -> 一键填入 -> 模拟水龙头入账 -> 账单 -> 离线签名 -> 广播）
                 document.querySelector('#faucetchainbar .faucet-chain-btn[data-chain="testnet4"]').click();
                 document.getElementById("tabbrainwallet").click();
+                assert(BrainWallet.getMinPassphraseLength() === 5, "Faucet Testnet min passphrase length must be 5");
+                var origAlertTest = window.alert;
+                var testAlerts = [];
+                window.alert = function (msg) {{ testAlerts.push(String(msg)); }};
+                try {{
+                    var tPpEl = document.getElementById("brainpassphrase");
+                    tPpEl.value = "t9#K"; // 4 chars
+                    tPpEl.dispatchEvent(new Event("input"));
+                    assert(document.getElementById("entropyhint").textContent.indexOf("5") !== -1, "Testnet 4-char entropy hint must mention 5");
+                    document.getElementById("brainview").click();
+                    assert(testAlerts.length === 1 && testAlerts[0].indexOf("5") !== -1, "Testnet 4-char passphrase must alert with 5");
+                    assert(!document.getElementById("brainkeyarea").classList.contains("visible"), "Testnet 4-char passphrase must not derive wallet");
+
+                    tPpEl.value = "t9#K2"; // 5 chars
+                    tPpEl.dispatchEvent(new Event("input"));
+                    document.getElementById("brainview").click();
+                    assert(testAlerts.length === 1, "Testnet 5-char passphrase must not alert");
+                    assert(document.getElementById("brainkeyarea").classList.contains("visible"), "Testnet 5-char passphrase must derive wallet");
+                    assert(document.getElementById("brainbtcsegwitaddress").textContent.indexOf("tb1q") === 0, "Testnet 5-char passphrase must produce tb1q address");
+                }} finally {{
+                    window.alert = origAlertTest;
+                }}
+
                 document.getElementById("brainpassphrase").value = {json.dumps("Regression Faucet Testnet4 Source 2026!@#")};
                 document.getElementById("brainpassphraseconfirm").value = {json.dumps("Regression Faucet Testnet4 Source 2026!@#")};
                 document.getElementById("brainview").click();

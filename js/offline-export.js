@@ -162,6 +162,7 @@
 			passphraseInput.value = "";
 			passphraseInput.setAttribute("value", "");
 			passphraseInput.setAttribute("type", "text");
+			passphraseInput.setAttribute("placeholder", "请输入至少 25 个字符的高随机性口令（支持中英文、数字与符号）");
 		}
 
 		var confirmInput = root.querySelector("#brainpassphraseconfirm");

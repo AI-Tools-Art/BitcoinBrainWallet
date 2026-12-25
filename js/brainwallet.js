@@ -4,7 +4,7 @@
  */
 (function (global) {
 	var FALLBACK_MESSAGES = {
-		passphraseTooShort: "这个密码太短了 \n\n",
+		passphraseTooShort: "这个密码太短了（当前模式至少需要 {min} 个字符）\n\n",
 		passphraseWarning: "警告：选择一个足够强大的口令非常重要，它可以避免你的私钥被暴力破解。 此外，UTF-8编码有效。请注意区分全角/半角",
 		passphraseDoesNotMatch: "两次输入的口令不一致",
 		testnetActivated: "测试网模式已激活 (TESTNET)",
@@ -271,7 +271,12 @@
 	}
 
 	var BrainWallet = {
-		minPassphraseLength: 15,
+		minPassphraseLength: 25,
+		testnetMinPassphraseLength: 5,
+
+		getMinPassphraseLength: function () {
+			return isTestnetActive ? BrainWallet.testnetMinPassphraseLength : BrainWallet.minPassphraseLength;
+		},
 
 		isTestnet: function () {
 			return isTestnetActive;
@@ -497,7 +502,8 @@
 			confirmInput.value = keyConfirm;
 
 			if (key === keyConfirm || showCheckbox.checked) {
-				if (key.length >= BrainWallet.minPassphraseLength) {
+				var requiredMinLen = BrainWallet.getMinPassphraseLength();
+				if (key.length >= requiredMinLen) {
 					var compressed = compressedCheckbox.checked;
 					// 派生前强制重新对齐全局网络参数与当前活动模式，杜绝任何外部状态漂移
 					Bitcoin.Address.networkVersion = isTestnetActive ? 0x6F : 0x00;
@@ -543,7 +549,7 @@
 					global.QRCodeHelper.showQrCode(qrMap);
 					document.getElementById("brainkeyarea").classList.add("visible");
 				} else {
-					global.alert(t("passphraseTooShort") + t("passphraseWarning"));
+					global.alert(t("passphraseTooShort", { min: requiredMinLen }) + t("passphraseWarning"));
 					BrainWallet.clear();
 				}
 			} else {

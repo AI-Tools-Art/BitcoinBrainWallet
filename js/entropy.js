@@ -5,7 +5,19 @@
  */
 (function (global) {
 	var MAX_PRIVATE_KEY_BITS = 256;
-	var MIN_PASSPHRASE_LENGTH = 15;
+	var MIN_PASSPHRASE_LENGTH = 25;
+
+	function getActiveMinLength() {
+		if (global.BrainWallet) {
+			if (typeof global.BrainWallet.getMinPassphraseLength === "function") {
+				return global.BrainWallet.getMinPassphraseLength();
+			}
+			if (global.BrainWallet.minPassphraseLength) {
+				return global.BrainWallet.minPassphraseLength;
+			}
+		}
+		return MIN_PASSPHRASE_LENGTH;
+	}
 
 	var KEYBOARD_ROWS = [
 		"1234567890-=",
@@ -510,7 +522,7 @@
 		var capped = estimatedBits > MAX_PRIVATE_KEY_BITS;
 		var effectiveBits = capped ? MAX_PRIVATE_KEY_BITS : estimatedBits;
 		var percent = (effectiveBits / MAX_PRIVATE_KEY_BITS) * 100;
-		var minLen = (global.BrainWallet && global.BrainWallet.minPassphraseLength) || MIN_PASSPHRASE_LENGTH;
+		var minLen = getActiveMinLength();
 
 		return {
 			length: length,
@@ -564,7 +576,7 @@
 		if (!card) return null;
 
 		var res = analyze(passphrase);
-		var minLen = (global.BrainWallet && global.BrainWallet.minPassphraseLength) || MIN_PASSPHRASE_LENGTH;
+		var minLen = getActiveMinLength();
 
 		card.className = "entropy-card level-" + res.level;
 
