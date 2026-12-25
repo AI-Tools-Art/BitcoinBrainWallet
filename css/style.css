@@ -2635,6 +2635,22 @@ html[dir="rtl"] .tx-modal-card {
 	font-size: 12px;
 }
 
+.tx-decoded-block {
+	margin-top: 12px;
+}
+
+.tx-json-well {
+	margin: 0;
+	max-height: 320px;
+	overflow: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+	line-height: 1.5;
+	font-size: 12px;
+	font-weight: 500;
+	user-select: text;
+}
+
 .tx-result-grid {
 	display: grid;
 	grid-template-columns: 280px minmax(0, 1fr);

@@ -557,6 +557,7 @@
 			"txerror",
 			"txsignedtxid",
 			"txsignedhex",
+			"txsignedjson",
 			"txsignedmeta",
 			"txsignedqrmeta",
 			"txbroadcastenv"

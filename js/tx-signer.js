@@ -894,8 +894,46 @@
 		return { type: "UNKNOWN", address: "" };
 	}
 
-	// 离线解析任意原始交易 Hex（用于广播前二次核对 TXID / 输入输出数量 / 各收款地址与金额 / 体积）
-	function inspectRawTx(rawHex, isTestnet) {
+	function isPrintableAsciiBytes(bytes) {
+		if (!bytes || !bytes.length) return false;
+		for (var i = 0; i < bytes.length; i++) {
+			if (bytes[i] < 0x20 || bytes[i] > 0x7e) return false;
+		}
+		return true;
+	}
+
+	function formatScriptSigHuman(scriptBytes) {
+		if (!scriptBytes || scriptBytes.length === 0) return "";
+		if (isPrintableAsciiBytes(scriptBytes)) {
+			var s = "";
+			for (var i = 0; i < scriptBytes.length; i++) s += String.fromCharCode(scriptBytes[i]);
+			return s;
+		}
+		return "<signature placeholder: " + scriptBytes.length + " bytes>";
+	}
+
+	function formatWitnessItemHuman(itemBytes) {
+		if (!itemBytes || itemBytes.length === 0) return "";
+		if (isPrintableAsciiBytes(itemBytes)) {
+			var s = "";
+			for (var i = 0; i < itemBytes.length; i++) s += String.fromCharCode(itemBytes[i]);
+			return s;
+		}
+		if ((itemBytes.length === 33 && (itemBytes[0] === 0x02 || itemBytes[0] === 0x03)) ||
+			(itemBytes.length === 65 && itemBytes[0] === 0x04)) {
+			return "<public key: " + itemBytes.length + " bytes>";
+		}
+		return "<signature placeholder: " + itemBytes.length + " bytes>";
+	}
+
+	function formatSequenceHex(seq) {
+		var hex = (seq >>> 0).toString(16);
+		while (hex.length < 8) hex = "0" + hex;
+		return "0x" + hex;
+	}
+
+	// 内部全量字节流解析器：严格校验并提取输入/输出/见证/锁定时间/体积信息
+	function parseRawTxDetailed(rawHex, isTestnet) {
 		if (typeof rawHex !== "string" || rawHex.length > 800000) {
 			throw createError("RAW_TX_INVALID");
 		}
@@ -954,13 +992,26 @@
 		var nonWitStart = pos;
 		var vinCount = readVarInt();
 		if (vinCount <= 0 || vinCount > 10000) throw createError("RAW_TX_INVALID");
+		var parsedInputs = [];
 		for (var i = 0; i < vinCount; i++) {
 			ensure(36);
-			pos += 36; // txid + vout
+			var prevTxidBytes = bytes.slice(pos, pos + 32);
+			pos += 32;
+			var prevVout = readUint32LE();
 			var scriptLen = readVarInt();
 			if (scriptLen > 100000) throw createError("RAW_TX_INVALID");
 			ensure(scriptLen + 4);
-			pos += scriptLen + 4; // scriptSig + sequence
+			var scriptSigBytes = bytes.slice(pos, pos + scriptLen);
+			pos += scriptLen;
+			var sequence = readUint32LE();
+			parsedInputs.push({
+				index: i,
+				txid: bytesToHex(reverseBytes(prevTxidBytes)),
+				vout: prevVout,
+				scriptSigBytes: scriptSigBytes,
+				sequence: sequence,
+				witnessItems: []
+			});
 		}
 
 		var voutCount = readVarInt();
@@ -979,9 +1030,11 @@
 			pos += pkLen;
 			var decodedOut = scriptPubKeyToAddress(pkScript, isTestnet);
 			parsedOutputs.push({
+				index: j,
 				valueSats: val,
 				type: decodedOut.type,
-				address: decodedOut.address
+				address: decodedOut.address,
+				scriptPubKeyHex: bytesToHex(pkScript)
 			});
 		}
 		var nonWitEnd = pos;
@@ -992,12 +1045,15 @@
 				var itemCount = readVarInt();
 				if (itemCount > 10000) throw createError("RAW_TX_INVALID");
 				if (itemCount > 0) hasAnyWitness = true;
+				var items = [];
 				for (var wi = 0; wi < itemCount; wi++) {
 					var itemLen = readVarInt();
 					if (itemLen > 100000) throw createError("RAW_TX_INVALID");
 					ensure(itemLen);
+					items.push(bytes.slice(pos, pos + itemLen));
 					pos += itemLen;
 				}
+				parsedInputs[w].witnessItems = items;
 			}
 			if (!hasAnyWitness) throw createError("RAW_TX_INVALID");
 		}
@@ -1009,22 +1065,102 @@
 
 		var baseBytes = bytes.slice(0, 4).concat(bytes.slice(nonWitStart, nonWitEnd)).concat(bytes.slice(bytes.length - 4));
 		var txid = bytesToHex(reverseBytes(dsha256(baseBytes)));
+		var wtxid = isSegWit ? bytesToHex(reverseBytes(dsha256(bytes))) : txid;
 		var size = bytes.length;
 		var weight = baseBytes.length * 3 + size;
 		var vsize = Math.ceil(weight / 4);
 
 		return {
 			txid: txid,
+			wtxid: wtxid,
 			version: version,
 			isSegWit: isSegWit,
+			isTestnet: !!isTestnet,
+			inputs: parsedInputs,
+			outputs: parsedOutputs,
 			inputCount: vinCount,
 			outputCount: voutCount,
 			totalOutputSats: totalOutputSats,
-			outputs: parsedOutputs,
 			locktime: locktime,
 			size: size,
+			weight: weight,
 			vsize: vsize
 		};
+	}
+
+	// 离线解析任意原始交易 Hex（用于广播前二次核对 TXID / 输入输出数量 / 各收款地址与金额 / 体积）
+	function inspectRawTx(rawHex, isTestnet) {
+		var d = parseRawTxDetailed(rawHex, isTestnet);
+		return {
+			txid: d.txid,
+			version: d.version,
+			isSegWit: d.isSegWit,
+			inputCount: d.inputCount,
+			outputCount: d.outputCount,
+			totalOutputSats: d.totalOutputSats,
+			outputs: d.outputs.map(function (o) {
+				return {
+					valueSats: o.valueSats,
+					type: o.type,
+					address: o.address
+				};
+			}),
+			locktime: d.locktime,
+			size: d.size,
+			vsize: d.vsize
+		};
+	}
+
+	// 将原始交易数据 (Raw TX Hex) 解析为人类可读的结构化 JSON 对象（非可读签名自动使用占位符）
+	function decodeRawTxToHumanJson(rawHex, isTestnet) {
+		var d = parseRawTxDetailed(rawHex, isTestnet);
+		var humanInputs = d.inputs.map(function (inp) {
+			var obj = {
+				index: inp.index,
+				txid: inp.txid,
+				vout: inp.vout,
+				scriptSig: formatScriptSigHuman(inp.scriptSigBytes)
+			};
+			if (d.isSegWit) {
+				obj.witness = inp.witnessItems.map(formatWitnessItemHuman);
+			}
+			obj.sequence = formatSequenceHex(inp.sequence);
+			obj.rbf = inp.sequence < 0xfffffffe;
+			return obj;
+		});
+
+		var humanOutputs = d.outputs.map(function (out) {
+			var obj = {
+				index: out.index,
+				address: out.address || ("[" + out.type + "]"),
+				type: out.type,
+				valueBtc: formatSatsToBtc(out.valueSats),
+				valueSats: out.valueSats
+			};
+			if (out.type === "UNKNOWN" || out.type === "OP_RETURN") {
+				obj.scriptPubKeyHex = out.scriptPubKeyHex;
+			}
+			return obj;
+		});
+
+		var result = {
+			txid: d.txid
+		};
+		if (d.isSegWit) {
+			result.wtxid = d.wtxid;
+		}
+		result.version = d.version;
+		result.network = d.isTestnet ? "testnet" : "mainnet";
+		result.isSegWit = d.isSegWit;
+		result.size = d.size;
+		result.vsize = d.vsize;
+		result.weight = d.weight;
+		result.locktime = d.locktime;
+		result.inputs = humanInputs;
+		result.outputs = humanOutputs;
+		result.totalOutputBtc = formatSatsToBtc(d.totalOutputSats);
+		result.totalOutputSats = d.totalOutputSats;
+		return result;
 	}
 
 	// 判断观察地址所属的脑钱包花费类型（仅支持 P2WPKH / P2PKH）
@@ -1253,6 +1389,7 @@
 		estimateVsize: estimateVsize,
 		signTransaction: signTransaction,
 		inspectRawTx: inspectRawTx,
+		decodeRawTxToHumanJson: decodeRawTxToHumanJson,
 		createUnsignedBill: createUnsignedBill,
 		parseUnsignedBill: parseUnsignedBill
 	};

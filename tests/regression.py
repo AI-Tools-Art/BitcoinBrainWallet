@@ -637,6 +637,7 @@ var tx1Repeat = TxSigner.signTransaction({
     rbf: true
 });
 var insp = TxSigner.inspectRawTx(tx1.rawHex, false);
+var humanTx = TxSigner.decodeRawTxToHumanJson(tx1.rawHex, false);
 out.cryptoChecks.rfc6979Deterministic = (tx1.rawHex === tx1Repeat.rawHex);
 out.cryptoChecks.inspectOutputsMatch = (
     insp.txid === tx1.txid &&
@@ -646,6 +647,29 @@ out.cryptoChecks.inspectOutputsMatch = (
     insp.outputs[0].valueSats === 50000 &&
     insp.outputs[1].address === w2.address &&
     insp.outputs[1].valueSats === 48500
+);
+out.cryptoChecks.decodeRawTxHumanJsonOk = (
+    humanTx.txid === tx1.txid &&
+    humanTx.wtxid === tx1.wtxid &&
+    humanTx.version === 2 &&
+    humanTx.network === "mainnet" &&
+    humanTx.isSegWit === true &&
+    humanTx.inputs.length === 2 &&
+    humanTx.inputs[0].txid === "aa".repeat(32) &&
+    humanTx.inputs[0].vout === 0 &&
+    humanTx.inputs[0].scriptSig === "" &&
+    /^<signature placeholder: \d+ bytes>$/.test(humanTx.inputs[0].witness[0]) &&
+    humanTx.inputs[0].witness[1] === "<public key: 33 bytes>" &&
+    humanTx.inputs[0].rbf === true &&
+    humanTx.inputs[1].txid === "bb".repeat(32) &&
+    humanTx.inputs[1].vout === 1 &&
+    /^<signature placeholder: \d+ bytes>$/.test(humanTx.inputs[1].scriptSig) &&
+    humanTx.outputs.length === 2 &&
+    humanTx.outputs[0].address === w2.segwitAddress &&
+    humanTx.outputs[0].valueBtc === "0.0005" &&
+    humanTx.outputs[1].address === w2.address &&
+    humanTx.outputs[1].valueSats === 48500 &&
+    humanTx.totalOutputSats === 98500
 );
 
 // 5. 拒绝未知未来见证版本 v2 & 拒绝非法 v1 长度
@@ -1184,8 +1208,17 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(document.getElementById("txresultarea").classList.contains("visible"), "Signed result visible");
                 var signedTxid = document.getElementById("txsignedtxid").textContent.trim();
                 var signedHex = document.getElementById("txsignedhex").textContent.trim();
+                var signedJsonText = document.getElementById("txsignedjson").textContent.trim();
                 assert(/^[0-9a-f]{{64}}$/.test(signedTxid), "Valid 64-hex TXID");
                 assert(document.querySelectorAll("#txsignedqr canvas").length === 1, "Signed TX QR canvas rendered");
+                var signedJsonObj = JSON.parse(signedJsonText);
+                assert(signedJsonObj.txid === signedTxid, "Decoded JSON txid must match signedTxid");
+                assert(signedJsonObj.network === "mainnet", "Decoded JSON network must be mainnet");
+                assert(signedJsonObj.inputs.length === 2 && signedJsonObj.outputs.length === 2, "Decoded JSON inputs/outputs count match");
+                assert(/^<signature placeholder: \d+ bytes>$/.test(signedJsonObj.inputs[0].witness[0]), "Decoded JSON SegWit witness signature placeholder present");
+                assert(signedJsonObj.outputs[0].address === {json.dumps(main_dst1["segwitAddress"])}, "Decoded JSON output 0 address match");
+                assert(signedJsonObj.outputs[1].address === {json.dumps(main_dst2_p2tr)}, "Decoded JSON output 1 Taproot address match");
+                assert(document.getElementById("txsignedhex").compareDocumentPosition(document.getElementById("txsignedjson")) & Node.DOCUMENT_POSITION_FOLLOWING, "Decoded JSON must appear below Raw TX Hex");
 
                 // 安全防呆 5：验证广播节点伪造不同 TXID、Wi-Fi 认证页返回 200 HTML 会被拦截，以及恶意超高费率会被拒绝
                 var realMockFetch = window.fetch;
@@ -1667,6 +1700,8 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     document.getElementById("txsignbtn").click();
                     assert(document.getElementById("txresultarea").classList.contains("visible"), "Offline file signing succeeded");
                     var txidOut = document.getElementById("txsignedtxid").textContent.trim();
+                    var offJsonObj = JSON.parse(document.getElementById("txsignedjson").textContent.trim());
+                    assert(offJsonObj.txid === txidOut && offJsonObj.inputs.length === 1, "Offline file decoded JSON matches signed TX");
 
                     // 验证 pagehide 触发时彻底清除所有敏感输入与派生展示
                     window.dispatchEvent(new Event("pagehide"));
@@ -1674,6 +1709,7 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     assert(document.getElementById("brainpassphraseconfirm").value === "", "pagehide must wipe confirm");
                     assert(document.getElementById("brainbtcprivwif").textContent === "", "pagehide must wipe displayed WIF");
                     assert(document.getElementById("txwif").value === "", "pagehide must wipe txwif");
+                    assert(document.getElementById("txsignedjson").textContent === "", "pagehide must wipe txsignedjson");
                     assert(Bitcoin.KeyPool.length() === 0, "pagehide KeyPool empty");
 
                     return {{ ok: true, txid: txidOut }};

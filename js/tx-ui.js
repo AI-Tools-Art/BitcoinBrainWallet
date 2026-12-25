@@ -1845,6 +1845,7 @@
 		var area = document.getElementById("txresultarea");
 		var txidEl = document.getElementById("txsignedtxid");
 		var hexEl = document.getElementById("txsignedhex");
+		var jsonEl = document.getElementById("txsignedjson");
 		var metaEl = document.getElementById("txsignedmeta");
 		var qrBox = document.getElementById("txsignedqr");
 		var qrMetaEl = document.getElementById("txsignedqrmeta");
@@ -1852,6 +1853,18 @@
 
 		txidEl.textContent = res.txid;
 		hexEl.textContent = res.rawHex;
+		if (jsonEl) {
+			if (global.TxSigner && typeof global.TxSigner.decodeRawTxToHumanJson === "function") {
+				try {
+					var decoded = global.TxSigner.decodeRawTxToHumanJson(res.rawHex, !!res.isTestnet);
+					jsonEl.textContent = JSON.stringify(decoded, null, 2);
+				} catch (err) {
+					jsonEl.textContent = "";
+				}
+			} else {
+				jsonEl.textContent = "";
+			}
+		}
 
 		if (metaEl) {
 			var kind = res.isSegWit ? t("txMetaSegwit") : t("txMetaLegacy");
@@ -1889,7 +1902,7 @@
 	function hideSignedResult() {
 		var area = document.getElementById("txresultarea");
 		if (area) area.classList.remove("visible");
-		var ids = ["txsignedtxid", "txsignedhex", "txsignedmeta", "txsignedqrmeta"];
+		var ids = ["txsignedtxid", "txsignedhex", "txsignedjson", "txsignedmeta", "txsignedqrmeta"];
 		for (var i = 0; i < ids.length; i++) {
 			var el = document.getElementById(ids[i]);
 			if (el) el.textContent = "";
@@ -2464,6 +2477,14 @@
 			copyHexBtn.addEventListener("click", function () {
 				var el = document.getElementById("txsignedhex");
 				if (el) copyText((el.textContent || "").trim(), copyHexBtn);
+			});
+		}
+
+		var copyJsonBtn = document.getElementById("txcopyjson");
+		if (copyJsonBtn) {
+			copyJsonBtn.addEventListener("click", function () {
+				var el = document.getElementById("txsignedjson");
+				if (el) copyText((el.textContent || "").trim(), copyJsonBtn);
 			});
 		}
 
