@@ -6,6 +6,8 @@
  */
 (function (global) {
 	var MAX_SATOSHIS = 2100000000000000; // 21,000,000 BTC
+	var MAX_BILL_INPUTS = 200;
+	var MAX_BILL_OUTPUTS = 200;
 	var SIGHASH_ALL = 0x01;
 	var DEFAULT_VERSION = 2;
 	var SEQ_RBF = 0xfffffffd;
@@ -1174,11 +1176,17 @@
 	// 打包待签名账单 JSON（纯公开数据，不含任何私钥或口令，便于二维码/文本跨设备传递）
 	function createUnsignedBill(params) {
 		var isTestnet = !!params.isTestnet;
-		if (!params.inputs || !params.inputs.length || params.inputs.length > 200) {
-			throw createError(params.inputs && params.inputs.length > 200 ? "BILL_UNSUPPORTED_FORMAT" : "NO_INPUTS");
+		if (!params.inputs || !params.inputs.length) {
+			throw createError("NO_INPUTS");
 		}
-		if (!params.outputs || !params.outputs.length || params.outputs.length > 200) {
-			throw createError(params.outputs && params.outputs.length > 200 ? "BILL_UNSUPPORTED_FORMAT" : "NO_OUTPUTS");
+		if (params.inputs.length > MAX_BILL_INPUTS) {
+			throw createError("BILL_TOO_MANY_INPUTS", String(params.inputs.length));
+		}
+		if (!params.outputs || !params.outputs.length) {
+			throw createError("NO_OUTPUTS");
+		}
+		if (params.outputs.length > MAX_BILL_OUTPUTS) {
+			throw createError("BILL_TOO_MANY_OUTPUTS", String(params.outputs.length));
 		}
 
 		var cleanInputs = [];
@@ -1374,6 +1382,8 @@
 
 	global.TxSigner = {
 		MAX_SATOSHIS: MAX_SATOSHIS,
+		MAX_BILL_INPUTS: MAX_BILL_INPUTS,
+		MAX_BILL_OUTPUTS: MAX_BILL_OUTPUTS,
 		hexToBytes: hexToBytes,
 		bytesToHex: bytesToHex,
 		parseAmountToSats: parseAmountToSats,

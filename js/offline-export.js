@@ -461,6 +461,13 @@
 		if (txPrepFetchBtn) { txPrepFetchBtn.disabled = false; txPrepFetchBtn.removeAttribute("disabled"); }
 		var txPrepFetchLbl = root.querySelector("#txprepfetchlabel");
 		if (txPrepFetchLbl) { txPrepFetchLbl.textContent = "查询可花收款记录"; }
+		var txPrepSelectAll = root.querySelector("#txprepselectall");
+		if (txPrepSelectAll) {
+			txPrepSelectAll.textContent = "全选全部余额";
+			txPrepSelectAll.classList.remove("is-deselect");
+			txPrepSelectAll.setAttribute("aria-pressed", "false");
+			txPrepSelectAll.removeAttribute("style");
+		}
 		var txBroadBtn = root.querySelector("#txbroadcastbtn");
 		if (txBroadBtn) { txBroadBtn.disabled = false; txBroadBtn.removeAttribute("disabled"); }
 		var txBroadLbl = root.querySelector("#txbroadcastbtnlabel");
@@ -500,6 +507,7 @@
 		var txHideIds = [
 			"brainweakwarn",
 			"txpreputxobox",
+			"txpreputxometa",
 			"txprepbuilder",
 			"txprepfees",
 			"txpreperror",
@@ -546,6 +554,7 @@
 			"txprepenv",
 			"txprepfees",
 			"txpreperror",
+			"txpreputxometa",
 			"txprephighfeewarn",
 			"txprepbuilderr",
 			"txprepbilljson",

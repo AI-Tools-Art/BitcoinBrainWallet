@@ -368,8 +368,9 @@
 					<div id="txpreputxobox" class="tx-prep-utxobox" style="display: none;">
 						<div class="tx-block-header">
 							<span class="label" data-i18n="txPrepUtxosTitle">可花掉的收款记录（勾选要转出的款项）</span>
-							<button type="button" class="btn btn-mini-accent" id="txprepselectall" data-i18n="txPrepSelectAll">全选全部余额</button>
+							<button type="button" class="btn btn-mini-accent" id="txprepselectall" aria-pressed="false" data-i18n="txPrepSelectAll">全选全部余额</button>
 						</div>
+						<div id="txpreputxometa" class="tx-prep-utxometa" style="display: none;" aria-live="polite"></div>
 						<div id="txpreputxolist" class="tx-prep-utxolist"></div>
 					</div>
 

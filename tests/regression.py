@@ -718,6 +718,45 @@ try {
 } catch (e) { scriptMismatchRej = (e.code === "BILL_SCRIPT_MISMATCH"); }
 out.cryptoChecks.billScriptMismatchRejected = scriptMismatchRej;
 
+var tooManyIns = [], tooManyOuts = [];
+for (var bi = 0; bi < 201; bi++) {
+    var bHex = bi.toString(16);
+    while (bHex.length < 64) bHex = "0" + bHex;
+    tooManyIns.push({ txid: bHex, vout: 0, valueSats: 1000, scriptType: "p2wpkh" });
+    tooManyOuts.push({ address: w2.segwitAddress, valueSats: 1000 });
+}
+var createTooManyInCode = "", createTooManyInDetail = "";
+try {
+    TxSigner.createUnsignedBill({ isTestnet: false, chain: "mainnet", fromAddress: w1.segwitAddress, inputs: tooManyIns, outputs: [{ address: w2.segwitAddress, valueSats: 100000 }] });
+} catch (e) { createTooManyInCode = e.code; createTooManyInDetail = e.detail; }
+var createTooManyOutCode = "", createTooManyOutDetail = "";
+try {
+    TxSigner.createUnsignedBill({ isTestnet: false, chain: "mainnet", fromAddress: w1.segwitAddress, inputs: [{ txid: "aa".repeat(32), vout: 0, valueSats: 500000, scriptType: "p2wpkh" }], outputs: tooManyOuts });
+} catch (e) { createTooManyOutCode = e.code; createTooManyOutDetail = e.detail; }
+var parseTooManyInCode = "", parseTooManyOutCode = "";
+try {
+    TxSigner.parseUnsignedBill(JSON.stringify({
+        v: 1, t: "bbw-tx", net: "main", chain: "mainnet", from: w1.segwitAddress,
+        "in": tooManyIns.map(function (x) { return { txid: x.txid, vout: x.vout, sats: x.valueSats, type: x.scriptType }; }),
+        out: [{ addr: w2.segwitAddress, sats: 100000 }]
+    }), false, "mainnet");
+} catch (e) { parseTooManyInCode = e.code; }
+try {
+    TxSigner.parseUnsignedBill(JSON.stringify({
+        v: 1, t: "bbw-tx", net: "main", chain: "mainnet", from: w1.segwitAddress,
+        "in": [{ txid: "aa".repeat(32), vout: 0, sats: 500000, type: "p2wpkh" }],
+        out: tooManyOuts.map(function (x) { return { addr: x.address, sats: x.valueSats }; })
+    }), false, "mainnet");
+} catch (e) { parseTooManyOutCode = e.code; }
+out.cryptoChecks.billLimitsDedicatedCodesOk = (
+    TxSigner.MAX_BILL_INPUTS === 200 &&
+    TxSigner.MAX_BILL_OUTPUTS === 200 &&
+    createTooManyInCode === "BILL_TOO_MANY_INPUTS" && createTooManyInDetail === "201" &&
+    createTooManyOutCode === "BILL_TOO_MANY_OUTPUTS" && createTooManyOutDetail === "201" &&
+    parseTooManyInCode === "BILL_TOO_MANY_INPUTS" &&
+    parseTooManyOutCode === "BILL_TOO_MANY_OUTPUTS"
+);
+
 var nonMinVarIntRej = false;
 try {
     // version(4) + non-minimal vinCount(fd 01 00) + minimal tx tail
@@ -1105,6 +1144,77 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     assert(document.querySelectorAll("#txpreputxolist .tx-utxo-item").length === 1, nonMempool[p] + " UTXO rendered");
                 }}
 
+                // 压力测试 >200 笔 UTXO（模拟 207 笔粉尘 + 末尾 1 笔 1 BTC 大额）：必须按金额降序且最多勾 200 笔、超限项禁勾、按钮切换为「全都不选」↔「全选前 200 笔」
+                var savedMainFetch = window.fetch;
+                var manyUtxos = [];
+                for (var mu = 0; mu < 207; mu++) {{
+                    var muTxid = mu.toString(16);
+                    while (muTxid.length < 64) muTxid = "0" + muTxid;
+                    manyUtxos.push({{ txid: muTxid, vout: 0, value: 546, status: {{ confirmed: true }} }});
+                }}
+                manyUtxos.push({{ txid: "fe".repeat(32), vout: 0, value: 100000000, status: {{ confirmed: true }} }});
+                window.fetch = function (url, opts) {{
+                    if (url === "https://mempool.space/api/address/" + encodeURIComponent(SRC_ADDR) + "/utxo") {{
+                        return Promise.resolve({{ ok: true, status: 200, json: () => Promise.resolve(manyUtxos) }});
+                    }}
+                    return savedMainFetch(url, opts);
+                }};
+                document.getElementById("txprepnode").value = "mempool";
+                document.getElementById("txprepfetchbtn").click();
+                await tick(80);
+                var manyItems = document.querySelectorAll("#txpreputxolist .tx-utxo-item");
+                var manyChecks = document.querySelectorAll("#txpreputxolist .tx-utxo-check");
+                var manyCheckedCount = document.querySelectorAll("#txpreputxolist .tx-utxo-check:checked").length;
+                assert(manyItems.length === 208, "Expected 208 UTXO items rendered, got " + manyItems.length);
+                assert(manyItems[0].textContent.indexOf("1 BTC") !== -1, "Largest 1 BTC UTXO must be sorted to top");
+                assert(manyCheckedCount === 200, "Must auto-select at most 200 UTXOs, got " + manyCheckedCount);
+                assert(manyChecks[0].checked === true, "Top 1 BTC UTXO must be checked");
+                assert(manyChecks[200].checked === false && manyChecks[200].disabled === true, "201st UTXO must be unchecked and disabled at limit");
+                assert(manyItems[200].classList.contains("is-disabled"), "201st UTXO row must have is-disabled class");
+                var utxoMetaEl = document.getElementById("txpreputxometa");
+                assert(getComputedStyle(utxoMetaEl).display === "block" && utxoMetaEl.classList.contains("is-limit"), "Limit meta banner must be visible");
+                assert(utxoMetaEl.textContent.indexOf("200 / 208") !== -1, "Meta must show 200 / 208, got " + utxoMetaEl.textContent);
+                var selToggleBtn = document.getElementById("txprepselectall");
+                assert(selToggleBtn.textContent === "全都不选" && selToggleBtn.getAttribute("aria-pressed") === "true", "Select-all button must switch to 全都不选 at max, got " + selToggleBtn.textContent);
+
+                // 强制尝试突破 200 笔勾选上限 -> 必须被兜底拦截
+                manyChecks[200].disabled = false;
+                manyChecks[200].checked = true;
+                manyChecks[200].dispatchEvent(new Event("change"));
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-check:checked").length === 200, "Must block checking 201st UTXO");
+                assert(manyChecks[200].checked === false && manyChecks[200].disabled === true, "201st UTXO must snap back unchecked & disabled");
+
+                // 取消 1 笔 -> 剩余项立即恢复可勾选，按钮切换为「全选前 200 笔」
+                manyChecks[199].checked = false;
+                manyChecks[199].dispatchEvent(new Event("change"));
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-check:checked").length === 199, "Should be 199 checked");
+                assert(manyChecks[200].disabled === false && !manyItems[200].classList.contains("is-disabled"), "Unchecked items must re-enable below limit");
+                assert(!utxoMetaEl.classList.contains("is-limit"), "Limit style clears below 200");
+                assert(selToggleBtn.textContent === "全选前 200 笔", "Button should say 全选前 200 笔, got " + selToggleBtn.textContent);
+
+                // 点「全选前 200 笔」-> 补齐到 200 笔且按钮变回「全都不选」；再点「全都不选」-> 全部取消
+                selToggleBtn.click();
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-check:checked").length === 200, "Select top 200 should select exactly 200");
+                assert(selToggleBtn.textContent === "全都不选", "Button must toggle back to 全都不选");
+                selToggleBtn.click();
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-check:checked").length === 0, "Deselect all must uncheck all 208");
+                assert(document.getElementById("txprepsumin").textContent === "0 BTC", "Sum must be 0 BTC after deselect all");
+                assert(manyChecks[200].disabled === false, "All checkboxes enabled after deselect all");
+                assert(selToggleBtn.textContent === "全选前 200 笔", "Button shows 全选前 200 笔 after deselect all");
+
+                // 验证超限账单独立错误码展示（在步骤 ② 导入 201 笔输入的账单，不再误报「不支持的账单格式或版本」）
+                var overLimitBill = JSON.stringify({{
+                    v: 1, t: "bbw-tx", net: "main", chain: "mainnet", from: SRC_ADDR,
+                    "in": manyUtxos.slice(0, 201).map(function (x) {{ return {{ txid: x.txid, vout: x.vout, sats: x.value, type: "p2wpkh" }}; }}),
+                    out: [{{ addr: DST1, sats: 10000 }}]
+                }});
+                assert(TxUI.importBillJson(overLimitBill) === false, "201-input bill import must fail");
+                var impErrTxt = document.getElementById("tximportstatus").textContent;
+                assert(impErrTxt.indexOf("200") !== -1 && impErrTxt.indexOf("201") !== -1, "Must show dedicated 200/201 limit error, got " + impErrTxt);
+                assert(impErrTxt.indexOf("不支持的账单格式") === -1, "Must NOT misreport unsupported format error");
+                document.getElementById("tximportclearbtn").click();
+                window.fetch = savedMainFetch;
+
                 // 使用 mempool 查询（返回 2 条合法 UTXO + 1 条重复 + 1 条畸形，应精准过滤为 2 条合计 0.008 BTC）
                 fetchLog = [];
                 document.getElementById("txprepnode").value = "mempool";
@@ -1114,6 +1224,17 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(document.querySelectorAll("#txpreputxolist .tx-utxo-item").length === 2, "Should deduplicate & filter malformed UTXOs to 2");
                 assert(document.getElementById("txprepfeerate").value === "12", "halfHourFee=12 auto-filled");
                 assert(document.getElementById("txprepsumin").textContent === "0.008 BTC", "Total input 0.008 BTC");
+
+                // 验证普通数量（2 笔）下「全都不选」↔「全选全部余额」按钮往返切换
+                assert(selToggleBtn.textContent === "全都不选" && selToggleBtn.getAttribute("aria-pressed") === "true", "All 2 checked -> button must be 全都不选, got " + selToggleBtn.textContent);
+                selToggleBtn.click();
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-check:checked").length === 0, "Clicking 全都不选 unchecks both");
+                assert(document.getElementById("txprepsumin").textContent === "0 BTC", "Sum 0 BTC after unchecking both");
+                assert(selToggleBtn.textContent === "全选全部余额" && selToggleBtn.getAttribute("aria-pressed") === "false", "0 checked -> button must be 全选全部余额, got " + selToggleBtn.textContent);
+                selToggleBtn.click();
+                assert(document.querySelectorAll("#txpreputxolist .tx-utxo-check:checked").length === 2, "Clicking 全选全部余额 re-checks both");
+                assert(document.getElementById("txprepsumin").textContent === "0.008 BTC", "Sum restored to 0.008 BTC");
+                assert(selToggleBtn.textContent === "全都不选" && selToggleBtn.getAttribute("aria-pressed") === "true", "Re-checked all -> button back to 全都不选");
 
                 // 构造多地址全额转出（中本聪一址一用：输出1 bc1q 转 0.003 BTC，输出2 bc1p 点「填入剩余全部」）
                 var row1 = document.querySelector("#txprepoutlist .tx-output-row");

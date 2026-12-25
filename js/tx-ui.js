@@ -247,6 +247,8 @@
 		BILL_EMPTY: "txErrBillEmpty",
 		BILL_INVALID_JSON: "txErrBillInvalidJson",
 		BILL_UNSUPPORTED_FORMAT: "txErrBillUnsupported",
+		BILL_TOO_MANY_INPUTS: "txErrBillTooManyInputs",
+		BILL_TOO_MANY_OUTPUTS: "txErrBillTooManyOutputs",
 		BILL_NETWORK_MISMATCH: "txErrBillNetwork",
 		BILL_CHAIN_MISMATCH: "txErrBillChainMismatch",
 		BILL_SCRIPT_MISMATCH: "txErrBillScriptMismatch",
@@ -319,7 +321,12 @@
 		var code = err.code || "";
 		var key = ERROR_KEY_MAP[code];
 		if (key) {
-			return t(key, { detail: err.detail || "" });
+			var maxInputs = (global.TxSigner && global.TxSigner.MAX_BILL_INPUTS) || 200;
+			var maxOutputs = (global.TxSigner && global.TxSigner.MAX_BILL_OUTPUTS) || 200;
+			return t(key, {
+				detail: err.detail || "",
+				max: (code === "BILL_TOO_MANY_OUTPUTS") ? maxOutputs : maxInputs
+			});
 		}
 		return t("txErrSignFailed", { detail: err.message || String(err) });
 	}
@@ -954,15 +961,25 @@
 			prepState.isTestnet = reqTestnet;
 			prepState.chain = activeChain;
 			prepState.lastFees = fees;
-			prepState.utxos = Array.isArray(list) ? list.map(function (u) {
+			var maxIn = getMaxPrepInputs();
+			var normalizedUtxos = Array.isArray(list) ? list.map(function (u) {
 				return {
 					txid: u.txid,
 					vout: u.vout,
 					value: Number(u.value),
 					confirmed: !!u.confirmed,
-					checked: true
+					checked: false
 				};
 			}) : [];
+			normalizedUtxos.sort(function (a, b) {
+				if (b.value !== a.value) return b.value - a.value;
+				if (a.confirmed !== b.confirmed) return a.confirmed ? -1 : 1;
+				return 0;
+			});
+			for (var ui = 0; ui < normalizedUtxos.length; ui++) {
+				normalizedUtxos[ui].checked = ui < maxIn;
+			}
+			prepState.utxos = normalizedUtxos;
 
 			// 自动填充费率严格限制在 [1, 500] sat/vB 区间，防止异常费率接口静默诱导高额手续费
 			if (fees && typeof fees.halfHourFee === "number" && isFinite(fees.halfHourFee)) {
@@ -1000,6 +1017,83 @@
 		el.style.display = "block";
 	}
 
+	function getMaxPrepInputs() {
+		return (global.TxSigner && global.TxSigner.MAX_BILL_INPUTS) || 200;
+	}
+
+	function getPrepCheckedCount() {
+		var count = 0;
+		for (var i = 0; i < prepState.utxos.length; i++) {
+			if (prepState.utxos[i].checked) count++;
+		}
+		return count;
+	}
+
+	function syncPrepUtxoSelectionUI() {
+		var total = prepState.utxos.length;
+		var maxIn = getMaxPrepInputs();
+		var maxSelectable = Math.min(total, maxIn);
+		var checkedCount = getPrepCheckedCount();
+		var atLimit = checkedCount >= maxIn;
+		var allSelectableChecked = total > 0 && checkedCount >= maxSelectable;
+
+		var metaEl = document.getElementById("txpreputxometa");
+		if (metaEl) {
+			if (total === 0) {
+				metaEl.textContent = "";
+				metaEl.className = "tx-prep-utxometa";
+				metaEl.style.display = "none";
+			} else {
+				var hitLimit = atLimit && total > maxIn;
+				metaEl.textContent = t(hitLimit ? "txPrepUtxoLimitReached" : "txPrepUtxoCount", {
+					selected: checkedCount,
+					total: total,
+					max: maxIn
+				});
+				metaEl.className = "tx-prep-utxometa" + (hitLimit ? " is-limit" : "");
+				metaEl.style.display = "block";
+			}
+		}
+
+		var selectBtn = document.getElementById("txprepselectall");
+		if (selectBtn) {
+			if (total === 0) {
+				selectBtn.style.display = "none";
+				selectBtn.classList.remove("is-deselect");
+				selectBtn.setAttribute("aria-pressed", "false");
+			} else {
+				selectBtn.style.display = "";
+				if (allSelectableChecked) {
+					selectBtn.textContent = t("txPrepDeselectAll");
+					selectBtn.classList.add("is-deselect");
+					selectBtn.setAttribute("aria-pressed", "true");
+				} else {
+					selectBtn.textContent = (total > maxIn)
+						? t("txPrepSelectMax", { max: maxIn })
+						: t("txPrepSelectAll");
+					selectBtn.classList.remove("is-deselect");
+					selectBtn.setAttribute("aria-pressed", "false");
+				}
+			}
+		}
+
+		var listEl = document.getElementById("txpreputxolist");
+		if (!listEl) return;
+		var items = listEl.querySelectorAll ? listEl.querySelectorAll(".tx-utxo-item") : [];
+		for (var i = 0; i < items.length; i++) {
+			var u = prepState.utxos[i];
+			if (!u) continue;
+			var isDisabled = atLimit && !u.checked;
+			items[i].classList.toggle("is-checked", !!u.checked);
+			items[i].classList.toggle("is-disabled", isDisabled);
+			var chk = items[i].querySelector(".tx-utxo-check");
+			if (chk) {
+				chk.checked = !!u.checked;
+				chk.disabled = isDisabled;
+			}
+		}
+	}
+
 	function renderPrepUtxos() {
 		var box = document.getElementById("txpreputxobox");
 		var listEl = document.getElementById("txpreputxolist");
@@ -1013,6 +1107,7 @@
 			box.style.display = "block";
 			listEl.innerHTML = '<div class="tx-prep-empty">' + escapeHtml(t("txPrepNoUtxos")) + "</div>";
 			builder.style.display = "none";
+			syncPrepUtxoSelectionUI();
 			return;
 		}
 
@@ -1042,14 +1137,27 @@
 				var chk = item.querySelector(".tx-utxo-check");
 				if (chk) {
 					chk.addEventListener("change", function () {
-						u.checked = !!this.checked;
-						item.classList.toggle("is-checked", u.checked);
+						var maxIn = getMaxPrepInputs();
+						if (this.checked) {
+							if (!u.checked && getPrepCheckedCount() >= maxIn) {
+								this.checked = false;
+								syncPrepUtxoSelectionUI();
+								return;
+							}
+							u.checked = true;
+						} else {
+							u.checked = false;
+						}
+						showPrepError("txprepbuilderr", "");
+						syncPrepUtxoSelectionUI();
 						updatePrepSummary();
 					});
 				}
 				listEl.appendChild(item);
 			})(prepState.utxos[i], i);
 		}
+
+		syncPrepUtxoSelectionUI();
 
 		var outList = document.getElementById("txprepoutlist");
 		if (outList && outList.children.length === 0) {
@@ -2300,8 +2408,23 @@
 		var prepSelectAll = document.getElementById("txprepselectall");
 		if (prepSelectAll) {
 			prepSelectAll.addEventListener("click", function () {
-				for (var i = 0; i < prepState.utxos.length; i++) prepState.utxos[i].checked = true;
-				renderPrepUtxos();
+				var total = prepState.utxos.length;
+				if (!total) return;
+				var maxIn = getMaxPrepInputs();
+				var maxSelectable = Math.min(total, maxIn);
+				var checkedCount = getPrepCheckedCount();
+				if (checkedCount >= maxSelectable) {
+					for (var i = 0; i < total; i++) prepState.utxos[i].checked = false;
+				} else {
+					for (var j = 0; j < total && checkedCount < maxSelectable; j++) {
+						if (!prepState.utxos[j].checked) {
+							prepState.utxos[j].checked = true;
+							checkedCount++;
+						}
+					}
+				}
+				showPrepError("txprepbuilderr", "");
+				syncPrepUtxoSelectionUI();
 				updatePrepSummary();
 			});
 		}
@@ -2533,6 +2656,7 @@
 				var feesEl = document.getElementById("txprepfees");
 				if (utxoBox) utxoBox.style.display = "none";
 				if (utxoListEl) utxoListEl.innerHTML = "";
+				syncPrepUtxoSelectionUI();
 				if (builder) builder.style.display = "none";
 				if (billRes) billRes.classList.remove("visible");
 				if (billJsonEl) billJsonEl.textContent = "";

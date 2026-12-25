@@ -1701,10 +1701,43 @@ html[dir="rtl"] .tx-select {
 	margin-top: 16px;
 }
 
+.tx-prep-utxometa {
+	margin: 2px 0 8px;
+	padding: 6px 10px;
+	border-radius: 7px;
+	background-color: #f4f8f5;
+	border: 1px solid #dbe7de;
+	color: #3f5544;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.45;
+}
+
+.tx-prep-utxometa.is-limit {
+	background-color: #fff6e5;
+	border-color: #ebc27a;
+	color: #8c4a00;
+}
+
+#txprepselectall.is-deselect {
+	background-color: #ffffff;
+	border-color: #b7c8bc;
+	color: #3e5244;
+}
+
+#txprepselectall.is-deselect:hover:not(:disabled) {
+	background-color: #f6f9f7;
+	border-color: #8fa996;
+	color: #1f2e24;
+}
+
 .tx-prep-utxolist {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	max-height: 360px;
+	overflow-y: auto;
+	padding-inline-end: 2px;
 }
 
 .tx-prep-empty {
@@ -1726,10 +1759,10 @@ html[dir="rtl"] .tx-select {
 	border-radius: 9px;
 	background-color: #ffffff;
 	cursor: pointer;
-	transition: border-color 0.15s ease, background-color 0.15s ease;
+	transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
 }
 
-.tx-utxo-item:hover {
+.tx-utxo-item:hover:not(.is-disabled) {
 	border-color: #7eb886;
 	background-color: #f8fdf9;
 }
@@ -1739,12 +1772,22 @@ html[dir="rtl"] .tx-select {
 	background-color: #f2fbf3;
 }
 
+.tx-utxo-item.is-disabled {
+	opacity: 0.55;
+	background-color: #f8faf8;
+	cursor: not-allowed;
+}
+
 .tx-utxo-check {
 	margin-top: 3px;
 	accent-color: #009900;
 	width: 16px;
 	height: 16px;
 	cursor: pointer;
+}
+
+.tx-utxo-check:disabled {
+	cursor: not-allowed;
 }
 
 .tx-utxo-main {
