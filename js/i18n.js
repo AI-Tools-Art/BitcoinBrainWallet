@@ -14,6 +14,7 @@
 			strings: {
 				pageTitle: "比特币脑钱包 - BitcoinBrainWallet",
 				langLabel: "语言",
+				langCycleTitle: "当前语言：{current}（点击切换至 {next}）",
 				tagline: "开源 JavaScript 比特币脑钱包工具",
 				panelTitle: "脑钱包",
 				downloadOffline: "下载离线单文件版 (.html)",
@@ -271,6 +272,7 @@
 			strings: {
 				pageTitle: "Bitcoin Brain Wallet - BitcoinBrainWallet",
 				langLabel: "Language",
+				langCycleTitle: "Language: {current} (click to switch to {next})",
 				tagline: "Open Source JavaScript Bitcoin Brain Wallet Tool",
 				panelTitle: "Brain Wallet",
 				downloadOffline: "Download Offline Single-File (.html)",
@@ -528,6 +530,7 @@
 			strings: {
 				pageTitle: "Portefeuille Cérébral Bitcoin - BitcoinBrainWallet",
 				langLabel: "Langue",
+				langCycleTitle: "Langue : {current} (cliquer pour passer à {next})",
 				tagline: "Outil Open Source JavaScript de Portefeuille Cérébral Bitcoin",
 				panelTitle: "Portefeuille Cérébral",
 				downloadOffline: "Télécharger version hors ligne (.html)",
@@ -785,6 +788,7 @@
 			strings: {
 				pageTitle: "Биткоин-мозговой кошелёк - BitcoinBrainWallet",
 				langLabel: "Язык",
+				langCycleTitle: "Язык: {current} (нажмите, чтобы переключить на {next})",
 				tagline: "Инструмент биткоин-мозгового кошелька с открытым исходным кодом на JavaScript",
 				panelTitle: "Мозговой кошелёк",
 				downloadOffline: "Скачать офлайн-версию (.html)",
@@ -1042,6 +1046,7 @@
 			strings: {
 				pageTitle: "Billetera Mental Bitcoin - BitcoinBrainWallet",
 				langLabel: "Idioma",
+				langCycleTitle: "Idioma: {current} (clic para cambiar a {next})",
 				tagline: "Herramienta Open Source en JavaScript de Billetera Mental Bitcoin",
 				panelTitle: "Billetera Mental",
 				downloadOffline: "Descargar versión sin conexión (.html)",
@@ -1299,6 +1304,7 @@
 			strings: {
 				pageTitle: "محفظة بيتكوين الذهنية - BitcoinBrainWallet",
 				langLabel: "اللغة",
+				langCycleTitle: "اللغة: {current} (انقر للتبديل إلى {next})",
 				tagline: "أداة مفتوحة المصدر بلغة JavaScript لإنشاء محفظة بيتكوين ذهنية",
 				panelTitle: "المحفظة الذهنية",
 				downloadOffline: "تنزيل النسخة المستقلة دون اتصال (.html)",
@@ -1552,11 +1558,38 @@
 
 	var currentLang = DEFAULT_LANG;
 	var listeners = [];
+	var lastBarWidth = -1;
+	var lastLayoutLang = "";
+	var layoutInitialized = false;
 
 	function normalizeLang(lang) {
 		if (!lang) return DEFAULT_LANG;
 		var key = String(lang).toLowerCase().split("-")[0];
 		return LANGUAGES[key] ? key : DEFAULT_LANG;
+	}
+
+	function getLangOrder() {
+		var order = [];
+		if (document.querySelectorAll) {
+			var buttons = document.querySelectorAll("#langswitcher .lang-btn[data-lang]");
+			for (var i = 0; i < buttons.length; i++) {
+				var code = buttons[i].getAttribute("data-lang");
+				if (code && LANGUAGES[code] && order.indexOf(code) === -1) {
+					order.push(code);
+				}
+			}
+		}
+		if (!order.length) {
+			order = ["zh", "en", "ar", "fr", "ru", "es"];
+		}
+		return order;
+	}
+
+	function getNextLang(langCode) {
+		var order = getLangOrder();
+		var idx = order.indexOf(langCode);
+		if (idx === -1) return order[0] || DEFAULT_LANG;
+		return order[(idx + 1) % order.length];
 	}
 
 	function safeDecode(str) {
@@ -1580,6 +1613,69 @@
 		return null;
 	}
 
+	function updateCycleButtonUI(langCode) {
+		if (!document.getElementById) return;
+		var cycleBtn = document.getElementById("langcyclebtn");
+		if (!cycleBtn) return;
+
+		var nextCode = getNextLang(langCode);
+		var currPack = LANGUAGES[langCode] || LANGUAGES[DEFAULT_LANG];
+		var nextPack = LANGUAGES[nextCode] || LANGUAGES[DEFAULT_LANG];
+		var label = I18n.t("langCycleTitle", {
+			current: currPack.nativeName,
+			next: nextPack.nativeName
+		});
+		cycleBtn.setAttribute("data-lang", langCode);
+		cycleBtn.setAttribute("title", label);
+		cycleBtn.setAttribute("aria-label", label);
+
+		var flagSlot = document.getElementById("langcycleflag");
+		if (flagSlot && document.querySelector) {
+			var activeFlag = document.querySelector('#langswitcher .lang-btn[data-lang="' + langCode + '"] .flag-icon');
+			if (activeFlag && typeof activeFlag.cloneNode === "function") {
+				while (flagSlot.firstChild) {
+					flagSlot.removeChild(flagSlot.firstChild);
+				}
+				flagSlot.appendChild(activeFlag.cloneNode(true));
+			}
+		}
+	}
+
+	function updateLangBarLayout(force) {
+		if (!document.querySelector) return;
+		var bar = document.querySelector(".lang-bar");
+		if (!bar || !bar.classList || typeof bar.getBoundingClientRect !== "function") return;
+		var netCtrl = bar.querySelector(".network-control");
+		var langCtrl = bar.querySelector(".lang-control");
+		if (!netCtrl || !langCtrl) return;
+
+		var availableWidth = bar.clientWidth;
+		if (!availableWidth) return;
+		if (!force && availableWidth === lastBarWidth && currentLang === lastLayoutLang) return;
+
+		var wasCompact = bar.classList.contains("is-lang-compact");
+		if (wasCompact) {
+			bar.classList.remove("is-lang-compact");
+		}
+
+		var gap = 10;
+		if (typeof global.getComputedStyle === "function") {
+			var parsedGap = parseFloat(global.getComputedStyle(bar).columnGap);
+			if (isFinite(parsedGap)) gap = parsedGap;
+		}
+		var netWidth = netCtrl.getBoundingClientRect().width;
+		var langFullWidth = langCtrl.getBoundingClientRect().width;
+		var needCompact = (netWidth + gap + langFullWidth) > (availableWidth - 1);
+
+		if (needCompact) {
+			bar.classList.add("is-lang-compact");
+		} else {
+			bar.classList.remove("is-lang-compact");
+		}
+		lastBarWidth = availableWidth;
+		lastLayoutLang = currentLang;
+	}
+
 	function updateSwitcherUI(langCode) {
 		if (!document.querySelectorAll) return;
 		var buttons = document.querySelectorAll(".lang-btn[data-lang]");
@@ -1594,6 +1690,7 @@
 				btn.setAttribute("aria-pressed", "false");
 			}
 		}
+		updateCycleButtonUI(langCode);
 	}
 
 	function applyTranslations() {
@@ -1629,6 +1726,7 @@
 		}
 
 		updateSwitcherUI(currentLang);
+		updateLangBarLayout(true);
 	}
 
 	var I18n = {
@@ -1663,6 +1761,16 @@
 			}
 		},
 
+		cycleLang: function () {
+			var next = getNextLang(currentLang);
+			I18n.setLang(next);
+			return next;
+		},
+
+		updateLayout: function () {
+			updateLangBarLayout(true);
+		},
+
 		onChange: function (callback) {
 			if (typeof callback === "function") {
 				listeners.push(callback);
@@ -1678,6 +1786,42 @@
 							I18n.setLang(btn.getAttribute("data-lang"));
 						});
 					})(buttons[i]);
+				}
+			}
+
+			if (document.getElementById) {
+				var cycleBtn = document.getElementById("langcyclebtn");
+				if (cycleBtn) {
+					cycleBtn.addEventListener("click", function () {
+						cycleBtn.classList.remove("is-spinning");
+						void cycleBtn.offsetWidth;
+						cycleBtn.classList.add("is-spinning");
+						I18n.cycleLang();
+					});
+					cycleBtn.addEventListener("animationend", function () {
+						cycleBtn.classList.remove("is-spinning");
+					});
+				}
+			}
+
+			if (!layoutInitialized) {
+				layoutInitialized = true;
+				if (typeof global.addEventListener === "function") {
+					global.addEventListener("resize", function () {
+						updateLangBarLayout(false);
+					});
+					global.addEventListener("load", function () {
+						updateLangBarLayout(true);
+					});
+				}
+				if (typeof global.ResizeObserver === "function" && document.querySelector) {
+					var barEl = document.querySelector(".lang-bar");
+					if (barEl) {
+						var ro = new global.ResizeObserver(function () {
+							updateLangBarLayout(false);
+						});
+						ro.observe(barEl);
+					}
 				}
 			}
 

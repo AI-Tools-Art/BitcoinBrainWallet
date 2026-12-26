@@ -145,6 +145,11 @@
 			mainWrap.removeAttribute("style");
 		}
 
+		var langBar = root.querySelector(".lang-bar");
+		if (langBar) {
+			langBar.classList.remove("is-lang-compact");
+		}
+
 		var langButtons = root.querySelectorAll(".lang-btn[data-lang]");
 		for (var b = 0; b < langButtons.length; b++) {
 			var isZh = langButtons[b].getAttribute("data-lang") === "zh";
@@ -155,6 +160,23 @@
 				langButtons[b].classList.remove("active");
 				langButtons[b].setAttribute("aria-pressed", "false");
 			}
+		}
+
+		var langCycleBtn = root.querySelector("#langcyclebtn");
+		if (langCycleBtn) {
+			var defaultCycleLabel = "当前语言：中文（点击切换至 English）";
+			langCycleBtn.classList.remove("is-spinning");
+			langCycleBtn.setAttribute("data-lang", "zh");
+			langCycleBtn.setAttribute("title", defaultCycleLabel);
+			langCycleBtn.setAttribute("aria-label", defaultCycleLabel);
+		}
+		var langCycleFlag = root.querySelector("#langcycleflag");
+		var zhFlagSvg = root.querySelector('#langswitcher .lang-btn[data-lang="zh"] .flag-icon');
+		if (langCycleFlag && zhFlagSvg) {
+			while (langCycleFlag.firstChild) {
+				langCycleFlag.removeChild(langCycleFlag.firstChild);
+			}
+			langCycleFlag.appendChild(zhFlagSvg.cloneNode(true));
 		}
 
 		var passphraseInput = root.querySelector("#brainpassphrase");

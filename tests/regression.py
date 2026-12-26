@@ -1076,6 +1076,80 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
             assert not cdp.exceptions and not cdp.console_errors, f"Console/Runtime errors: {cdp.exceptions} {cdp.console_errors}"
             print(f"  [PASS] 主网默认态、脑钱包派生(熵 {r['bits']} bit)、3 张 QR Canvas、非压缩提示、6 语言与 RTL 全部通过")
 
+            # 校验手机端顶部栏空间不足时自动折叠语言切换为「单按钮点击轮换国旗」，且所有语言均保持单行无溢出
+            try:
+                cdp.call("Emulation.setDeviceMetricsOverride", {
+                    "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False
+                })
+                r_desktop_bar = cdp.eval("""
+                (async function () {
+                    function assert(cond, msg) { if (!cond) throw new Error(msg); }
+                    await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+                    var bar = document.querySelector(".lang-bar");
+                    assert(!bar.classList.contains("is-lang-compact"), "Desktop 1280px must not be compact");
+                    assert(getComputedStyle(document.getElementById("langswitcher")).display !== "none", "Desktop flag list visible");
+                    assert(getComputedStyle(document.querySelector(".lang-cycle-wrap")).display === "none", "Desktop cycle btn hidden");
+                    return { ok: true };
+                })()
+                """)
+                assert r_desktop_bar["ok"] is True
+
+                for mob_w in (375, 360):
+                    cdp.call("Emulation.setDeviceMetricsOverride", {
+                        "width": mob_w, "height": 780, "deviceScaleFactor": 2, "mobile": True
+                    })
+                    r_mob_bar = cdp.eval("""
+                    (async function () {
+                        function assert(cond, msg) { if (!cond) throw new Error(msg); }
+                        await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+                        I18n.setLang("zh");
+                        var bar = document.querySelector(".lang-bar");
+                        var netCtrl = bar.querySelector(".network-control");
+                        var langCtrl = bar.querySelector(".lang-control");
+                        var cycleBtn = document.getElementById("langcyclebtn");
+                        assert(bar.classList.contains("is-lang-compact"), "Mobile must automatically enable is-lang-compact");
+                        assert(getComputedStyle(document.getElementById("langswitcher")).display === "none", "Mobile full switcher hidden");
+                        assert(getComputedStyle(document.querySelector(".lang-label")).display === "none", "Mobile lang label hidden");
+                        assert(getComputedStyle(document.querySelector(".lang-cycle-wrap")).display !== "none", "Mobile cycle button visible");
+
+                        var expectedCycle = ["en", "ar", "fr", "ru", "es", "zh"];
+                        for (var c = 0; c < expectedCycle.length; c++) {
+                            cycleBtn.click();
+                            var exp = expectedCycle[c];
+                            assert(I18n.getLang() === exp, "Cycle step " + c + " expected " + exp + ", got " + I18n.getLang());
+                            assert(cycleBtn.getAttribute("data-lang") === exp, "Cycle button data-lang mismatch: " + cycleBtn.getAttribute("data-lang"));
+                            var flagSvg = document.querySelector("#langcycleflag .flag-icon");
+                            assert(!!flagSvg, "Cycle button must contain flag SVG for " + exp);
+                            assert(bar.classList.contains("is-lang-compact"), "Mobile must stay compact in " + exp);
+                            var netR = netCtrl.getBoundingClientRect();
+                            var langR = langCtrl.getBoundingClientRect();
+                            assert(Math.abs(netR.top - langR.top) < 8, "Top bar wrapped to 2 rows in " + exp + " (netTop=" + netR.top + ", langTop=" + langR.top + ")");
+                            assert(document.documentElement.scrollWidth <= window.innerWidth + 1, "Horizontal overflow in " + exp + ": " + document.documentElement.scrollWidth + " > " + window.innerWidth);
+                            var expectedDir = exp === "ar" ? "rtl" : "ltr";
+                            assert(document.documentElement.getAttribute("dir") === expectedDir, "Dir mismatch in " + exp);
+                        }
+                        return { ok: true };
+                    })()
+                    """)
+                    assert r_mob_bar["ok"] is True
+            finally:
+                cdp.call("Emulation.clearDeviceMetricsOverride")
+                cdp.eval('I18n.setLang("zh");')
+
+            r_restored = cdp.eval("""
+            (async function () {
+                function assert(cond, msg) { if (!cond) throw new Error(msg); }
+                await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+                var bar = document.querySelector(".lang-bar");
+                assert(!bar.classList.contains("is-lang-compact"), "Restored desktop must automatically exit compact mode");
+                assert(getComputedStyle(document.getElementById("langswitcher")).display !== "none", "Restored desktop shows all flags");
+                return { ok: true };
+            })()
+            """)
+            assert r_restored["ok"] is True
+            assert not cdp.exceptions and not cdp.console_errors, f"Responsive test errors: {cdp.exceptions} {cdp.console_errors}"
+            print("  [PASS] 手机端 (375px / 360px) 顶部栏空间不足自动折叠为单国旗点击轮换（6 语言全单行零溢出 + 桌面恢复展开）")
+
             # -----------------------------------------------------------------
             # Test 2.2: 主网 BTC 全流程 Mock 回归（4 家节点 + 多地址一址一用 + 高费拦截 + 错私钥拦截 + 广播）
             # -----------------------------------------------------------------
@@ -1867,6 +1941,7 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
             dom_only_html = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", exported_html, flags=re.S | re.I)
             forbidden_dom = [
                 'class="is-testnet"',
+                'is-lang-compact',
                 'value="mutinynet"',
                 "mempool.space/testnet4/tx/push",
                 "mempool.space/testnet/tx/push",
