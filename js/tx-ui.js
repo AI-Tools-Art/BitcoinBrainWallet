@@ -723,11 +723,11 @@
 		});
 	}
 
-	// 严格校验并过滤外部节点推荐费率，防止异常/恶意超高费率自动注入表单
+	// 严格校验并过滤外部节点推荐费率（兼容低谷期 0.1~1 sat/vB 亚 1 聪费率，同时拒绝 0/负数或 >10000 恶意超高费率）
 	function sanitizeFeeRates(raw) {
 		if (!raw || typeof raw !== "object") return null;
 		function cleanRate(v) {
-			if (typeof v !== "number" || !isFinite(v) || v < 1 || v > 10000) return null;
+			if (typeof v !== "number" || !isFinite(v) || v < 0.1 || v > 10000) return null;
 			return Math.round(v * 10) / 10;
 		}
 		var fast = cleanRate(raw.fastestFee);
@@ -1009,10 +1009,10 @@
 			prepState.utxos = normalizedUtxos;
 			clearPrepBillResult();
 
-			// 自动填充费率严格限制在 [1, 500] sat/vB 区间，防止异常费率接口静默诱导高额手续费
+			// 自动填充费率严格限制在 [1, 500] sat/vB 区间（向上取整且至少 1 sat/vB），避免亚 1 聪费率被标准节点拒收或异常费率诱导高额手续费
 			if (fees && typeof fees.halfHourFee === "number" && isFinite(fees.halfHourFee)) {
 				var feeRateEl = document.getElementById("txprepfeerate");
-				if (feeRateEl) feeRateEl.value = String(Math.min(500, Math.max(1, Math.round(fees.halfHourFee))));
+				if (feeRateEl) feeRateEl.value = String(Math.min(500, Math.max(1, Math.ceil(fees.halfHourFee))));
 			}
 
 			renderPrepFees();
@@ -1205,10 +1205,15 @@
 			var amtStr = ro.querySelector(".tx-out-amount") ? ro.querySelector(".tx-out-amount").value : "";
 			var sats = global.TxSigner ? global.TxSigner.parseAmountToSats(amtStr, "btc") : null;
 			var type = "P2WPKH";
+			var dustLimit = 546;
 			if (addr && global.TxSigner) {
-				try { type = global.TxSigner.addressToScriptPubKey(addr, isTestnet()).type; } catch (e) {}
+				try {
+					var dec = global.TxSigner.addressToScriptPubKey(addr, isTestnet());
+					type = dec.type;
+					dustLimit = dec.dustLimit;
+				} catch (e) {}
 			}
-			outputs.push({ row: ro, address: addr, valueSats: sats, type: type });
+			outputs.push({ row: ro, address: addr, valueSats: sats, type: type, dustLimit: dustLimit });
 		}
 		return outputs;
 	}
@@ -1263,8 +1268,18 @@
 		var totalIn = 0;
 		for (var i = 0; i < selected.length; i++) totalIn += selected[i].valueSats;
 		var totalOut = 0;
+		var hasDust = false;
+		var hasReuse = false;
+		var normFrom = prepState.address ? normalizeAddr(prepState.address) : "";
 		for (var j = 0; j < outputs.length; j++) {
-			if (outputs[j].valueSats !== null) totalOut += outputs[j].valueSats;
+			var o = outputs[j];
+			if (o.valueSats !== null) {
+				totalOut += o.valueSats;
+				if (o.valueSats > 0 && o.valueSats < o.dustLimit) hasDust = true;
+			}
+			if (normFrom && o.address && normalizeAddr(o.address) === normFrom) {
+				hasReuse = true;
+			}
 		}
 		var fee = totalIn - totalOut;
 		var vsize = global.TxSigner.estimateVsize(selected, outputs, false);
@@ -1278,15 +1293,31 @@
 
 		var prepWarnEl = document.getElementById("txprephighfeewarn");
 		if (prepWarnEl) {
+			var prepWarnings = [];
+			if (hasReuse) {
+				prepWarnings.push(t("txWarnAddressReuse"));
+			}
+			if (totalIn > 0 && fee < 0) {
+				prepWarnings.push(t("txWarnInsufficient", { diff: Math.abs(fee).toLocaleString("en-US") }));
+			}
+			if (totalIn > 0 && totalOut > 0 && fee === 0) {
+				prepWarnings.push(t("txWarnZeroFee"));
+			}
+			if (hasDust) {
+				prepWarnings.push(t("txWarnDust"));
+			}
 			var prepFeePct = (totalOut > 0 && fee > 0) ? (fee / totalOut) * 100 : 0;
 			var prepHighFee = (totalIn > 0 && totalOut > 0 && fee > 0) &&
 				(prepFeePct > 5 || rate > 100 || fee > 100000);
 			if (prepHighFee) {
-				prepWarnEl.textContent = t("txPrepWarnHighFee", {
+				prepWarnings.push(t("txPrepWarnHighFee", {
 					fee: fee.toLocaleString("en-US"),
 					pct: Math.round(prepFeePct * 10) / 10,
 					rate: rate
-				});
+				}));
+			}
+			if (prepWarnings.length > 0) {
+				prepWarnEl.textContent = prepWarnings.join(" ");
 				prepWarnEl.style.display = "block";
 			} else {
 				prepWarnEl.textContent = "";

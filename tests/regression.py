@@ -1410,8 +1410,28 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(document.getElementById("txprepsumin").textContent === "0.008 BTC", "Sum restored to 0.008 BTC");
                 assert(selToggleBtn.textContent === "全都不选" && selToggleBtn.getAttribute("aria-pressed") === "true", "Re-checked all -> button back to 全都不选");
 
-                // 构造多地址全额转出（中本聪一址一用：输出1 bc1q 转 0.003 BTC，输出2 bc1p 点「填入剩余全部」）
+                // 构造多地址全额转出前，先验证步骤 ① 前置粉尘 / 零矿工费 / 地址复用提醒
                 var row1 = document.querySelector("#txprepoutlist .tx-output-row");
+                var prepWarnBox = document.getElementById("txprephighfeewarn");
+                // 1) 粉尘金额提醒（P2WPKH < 294 sat）
+                row1.querySelector(".tx-out-addr").value = DST1;
+                row1.querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                row1.querySelector(".tx-out-amount").value = "0.000002"; // 200 sat < 294 dust
+                row1.querySelector(".tx-out-amount").dispatchEvent(new Event("input"));
+                assert(getComputedStyle(prepWarnBox).display === "block" && prepWarnBox.textContent.indexOf("粉尘") !== -1,
+                    "Step 1 must display dust warning for 200 sat P2WPKH output, got: " + prepWarnBox.textContent);
+                // 2) 零矿工费提醒（全部 0.008 BTC 原样转出）
+                row1.querySelector(".tx-out-amount").value = "0.008";
+                row1.querySelector(".tx-out-amount").dispatchEvent(new Event("input"));
+                assert(getComputedStyle(prepWarnBox).display === "block" && prepWarnBox.textContent.indexOf("0") !== -1,
+                    "Step 1 must display zero-fee warning, got: " + prepWarnBox.textContent);
+                // 3) 地址复用提醒（填回原观察地址大写形式）
+                row1.querySelector(".tx-out-addr").value = SRC_ADDR.toUpperCase();
+                row1.querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
+                assert(getComputedStyle(prepWarnBox).display === "block" && prepWarnBox.textContent.indexOf("一址一用") !== -1,
+                    "Step 1 must display address reuse warning, got: " + prepWarnBox.textContent);
+
+                // 恢复正常多地址全额转出（中本聪一址一用：输出1 bc1q 转 0.003 BTC，输出2 bc1p 点「填入剩余全部」）
                 row1.querySelector(".tx-out-addr").value = DST1;
                 row1.querySelector(".tx-out-addr").dispatchEvent(new Event("input"));
                 row1.querySelector(".tx-out-amount").value = "0.003";
@@ -1547,6 +1567,46 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 I18n.setLang("en");
                 I18n.setLang("zh");
                 assert(!document.getElementById("txprepbillresult").classList.contains("visible"), "Language switch must NOT resurrect cleared bill");
+
+                // 测试主网低谷期亚 1 聪推荐费率（如 fastest=1.4, half=0.8, economy=0.5）：提示栏正常展示且自动填入向上取整至 >=1 sat/vB
+                window.fetch = function (url, opts) {{
+                    if (url === "https://mempool.space/api/v1/fees/recommended") {{
+                        return Promise.resolve({{ ok: true, status: 200, json: () => Promise.resolve({{ fastestFee: 1.4, halfHourFee: 0.8, economyFee: 0.5 }}) }});
+                    }}
+                    return realMockFetch(url, opts);
+                }};
+                document.getElementById("txprepfetchbtn").click();
+                await tick(60);
+                assert(getComputedStyle(document.getElementById("txprepfees")).display === "block" && document.getElementById("txprepfees").textContent.indexOf("0.5") !== -1,
+                    "Sub-1 sat/vB recommended fees must be displayed, got: " + document.getElementById("txprepfees").textContent);
+                assert(document.getElementById("txprepfeerate").value === "1",
+                    "Sub-1 halfHourFee (0.8) must ceil to 1 sat/vB in input, got: " + document.getElementById("txprepfeerate").value);
+                // 再验证小数 >1 费率（如 halfHourFee=1.2 -> 向上取整为 2 sat/vB）
+                window.fetch = function (url, opts) {{
+                    if (url === "https://mempool.space/api/v1/fees/recommended") {{
+                        return Promise.resolve({{ ok: true, status: 200, json: () => Promise.resolve({{ fastestFee: 2.1, halfHourFee: 1.2, economyFee: 0.6 }}) }});
+                    }}
+                    return realMockFetch(url, opts);
+                }};
+                document.getElementById("txprepfetchbtn").click();
+                await tick(60);
+                assert(document.getElementById("txprepfeerate").value === "2",
+                    "Fractional halfHourFee (1.2) must ceil to 2 sat/vB, got: " + document.getElementById("txprepfeerate").value);
+                window.fetch = function (url, opts) {{
+                    if (url === "https://mempool.space/api/tx" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("f".repeat(64)) }});
+                    }}
+                    if (url === "https://blockstream.info/api/tx" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("<html>Captive Portal Login</html>") }});
+                    }}
+                    if (url === "https://api.blockchair.com/bitcoin/push/transaction" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("<html>Proxy OK</html>") }});
+                    }}
+                    if (url === "https://blockchain.info/pushtx?cors=true" && opts && opts.method === "POST") {{
+                        return Promise.resolve({{ ok: true, status: 200, text: () => Promise.resolve("<html>Hotel Wi-Fi</html>") }});
+                    }}
+                    return realMockFetch(url, opts);
+                }};
 
                 // 测试广播节点返回伪造 TXID 或 200 HTML 认证页均被严格拦截
                 document.getElementById("txstepbtnsign").click();
