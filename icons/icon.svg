@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#000000"/>
+
+  <!-- Left cerebral hemisphere -->
+  <g fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 240 118 C 236 80, 204 64, 170 72 C 134 80, 108 112, 106 148 C 78 164, 66 198, 76 232 C 60 262, 62 304, 84 330 C 80 368, 104 404, 138 418 C 162 442, 206 446, 228 424 C 238 414, 242 402, 242 388"/>
+    <path d="M 106 148 C 128 144, 148 154, 158 172"/>
+    <path d="M 76 232 C 102 228, 122 238, 134 256"/>
+    <path d="M 84 330 C 110 328, 130 318, 144 300"/>
+    <path d="M 138 418 C 154 398, 166 382, 174 364"/>
+  </g>
+
+  <!-- Right cerebral hemisphere (mirror of left) -->
+  <g transform="translate(512 0) scale(-1 1)" fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 240 118 C 236 80, 204 64, 170 72 C 134 80, 108 112, 106 148 C 78 164, 66 198, 76 232 C 60 262, 62 304, 84 330 C 80 368, 104 404, 138 418 C 162 442, 206 446, 228 424 C 238 414, 242 402, 242 388"/>
+    <path d="M 106 148 C 128 144, 148 154, 158 172"/>
+    <path d="M 76 232 C 102 228, 122 238, 134 256"/>
+    <path d="M 84 330 C 110 328, 130 318, 144 300"/>
+    <path d="M 138 418 C 154 398, 166 382, 174 364"/>
+  </g>
+
+  <!-- Pure-path Bitcoin ₿ optically centered inside brain (no font dependency) -->
+  <path transform="translate(186.4,326.5) scale(0.097,-0.097)" fill="#ffffff"
+        d="M438 1507V1735H602V1507H705Q717 1507 728.0 1506.0Q739 1505 752 1505V1735H915V1493Q1113 1462 1208.0 1367.5Q1303 1273 1303 1112Q1303 1000 1249.5 923.5Q1196 847 1090 801Q1229 750 1294.5 660.5Q1360 571 1360 440Q1360 255 1249.0 149.5Q1138 44 915 12V-281H752V0H602V-281H438V0H70V256H236V1251H70V1507ZM602 256H756Q866 256 924.5 305.0Q983 354 983 451Q983 563 918.0 610.0Q853 657 700 657H602ZM602 911H723Q838 911 887.0 955.5Q936 1000 936 1092Q936 1155 911.0 1184.0Q886 1213 836.5 1232.0Q787 1251 694 1251H602Z"/>
+</svg>
