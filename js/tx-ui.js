@@ -547,7 +547,9 @@
 		var fillBtn = row.querySelector(".tx-fill-rem-btn");
 		var rmBtn = row.querySelector(".tx-remove-btn");
 
-		var onChange = isPrep ? updatePrepSummary : updateSummary;
+		var onChange = isPrep
+			? function () { clearPrepBillResult(); updatePrepSummary(); }
+			: updateSummary;
 		if (addrInput) {
 			addrInput.addEventListener("input", function () {
 				var v = String(this.value || "").trim();
@@ -1005,6 +1007,7 @@
 				normalizedUtxos[ui].checked = ui < maxIn;
 			}
 			prepState.utxos = normalizedUtxos;
+			clearPrepBillResult();
 
 			// 自动填充费率严格限制在 [1, 500] sat/vB 区间，防止异常费率接口静默诱导高额手续费
 			if (fees && typeof fees.halfHourFee === "number" && isFinite(fees.halfHourFee)) {
@@ -1174,6 +1177,7 @@
 							u.checked = false;
 						}
 						showPrepError("txprepbuilderr", "");
+						clearPrepBillResult();
 						syncPrepUtxoSelectionUI();
 						updatePrepSummary();
 					});
@@ -1237,10 +1241,12 @@
 		var rateEl = document.getElementById("txprepfeerate");
 		var rate = rateEl ? parseFloat(rateEl.value) : 10;
 		if (!isFinite(rate) || rate < 0) rate = 0;
-		var vsize = global.TxSigner.estimateVsize(selected, outputs, true);
+		// 观察模式仅掌握公开地址，P2PKH 保守按非压缩公钥上限（180 vB/in）估算，防止 1 sat/vB 时实际费率低于最低转发门槛；P2WPKH 不受影响
+		var vsize = global.TxSigner.estimateVsize(selected, outputs, false);
 		var rem = totalIn - otherOut - Math.ceil(vsize * rate);
 		var amtInput = targetRow.querySelector(".tx-out-amount");
 		if (amtInput) amtInput.value = global.TxSigner.formatSatsToBtc(rem > 0 ? rem : 0);
+		clearPrepBillResult();
 		updatePrepSummary();
 	}
 
@@ -1261,7 +1267,7 @@
 			if (outputs[j].valueSats !== null) totalOut += outputs[j].valueSats;
 		}
 		var fee = totalIn - totalOut;
-		var vsize = global.TxSigner.estimateVsize(selected, outputs, true);
+		var vsize = global.TxSigner.estimateVsize(selected, outputs, false);
 		var rate = (fee >= 0 && vsize > 0) ? (Math.round((fee / vsize) * 10) / 10) : 0;
 
 		inEl.textContent = global.TxSigner.formatSatsToBtc(totalIn) + " BTC";
@@ -1322,6 +1328,18 @@
 		} catch (err) {
 			showPrepError("txprepbuilderr", formatError(err));
 		}
+	}
+
+	function clearPrepBillResult() {
+		prepState.lastBillJson = "";
+		var area = document.getElementById("txprepbillresult");
+		if (area) area.classList.remove("visible");
+		var jsonEl = document.getElementById("txprepbilljson");
+		if (jsonEl) jsonEl.textContent = "";
+		var qrBox = document.getElementById("txprepbillqr");
+		if (qrBox) qrBox.innerHTML = "";
+		var qrMeta = document.getElementById("txprepbillqrmeta");
+		if (qrMeta) qrMeta.textContent = "";
 	}
 
 	function renderPrepBillResult(jsonStr) {
@@ -1579,7 +1597,7 @@
 		var estVsize = global.TxSigner.estimateVsize(
 			rows.inputs,
 			rows.outputs,
-			currentKeyInfo ? currentKeyInfo.compressed : true
+			currentKeyInfo ? currentKeyInfo.compressed : false
 		);
 		var estFee = Math.ceil(estVsize * feeRate);
 		var remaining = totalIn - otherOut - estFee;
@@ -1833,7 +1851,7 @@
 		var estVsize = global.TxSigner.estimateVsize(
 			rows.inputs,
 			rows.outputs,
-			currentKeyInfo ? currentKeyInfo.compressed : true
+			currentKeyInfo ? currentKeyInfo.compressed : false
 		);
 		var estRate = (fee >= 0 && estVsize > 0) ? (Math.round((fee / estVsize) * 10) / 10) : 0;
 
@@ -2453,6 +2471,7 @@
 					}
 				}
 				showPrepError("txprepbuilderr", "");
+				clearPrepBillResult();
 				syncPrepUtxoSelectionUI();
 				updatePrepSummary();
 			});
@@ -2468,7 +2487,14 @@
 			prepAddOut.addEventListener("click", function () {
 				prepOutList.appendChild(createOutputRow({ isPrep: true }));
 				refreshRowIndices();
+				clearPrepBillResult();
 				updatePrepSummary();
+			});
+		}
+		var prepRbf = document.getElementById("txpreprbf");
+		if (prepRbf) {
+			prepRbf.addEventListener("change", function () {
+				clearPrepBillResult();
 			});
 		}
 		var prepBuildBtn = document.getElementById("txprepbuildbtn");
@@ -2610,6 +2636,8 @@
 				var bHex = document.getElementById("txbroadcasthex");
 				if (bHex && lastSignedResult) {
 					bHex.value = lastSignedResult.rawHex;
+					lastBroadcastState = null;
+					renderBroadcastResult();
 					updateBroadcastPreview();
 					switchStep("broad");
 				}
@@ -2643,8 +2671,13 @@
 		// 步骤 ③ 事件
 		var broadcastHex = document.getElementById("txbroadcasthex");
 		if (broadcastHex) {
-			broadcastHex.addEventListener("input", updateBroadcastPreview);
-			broadcastHex.addEventListener("change", updateBroadcastPreview);
+			var onBroadcastHexEdited = function () {
+				lastBroadcastState = null;
+				renderBroadcastResult();
+				updateBroadcastPreview();
+			};
+			broadcastHex.addEventListener("input", onBroadcastHexEdited);
+			broadcastHex.addEventListener("change", onBroadcastHexEdited);
 		}
 		var broadcastBtn = document.getElementById("txbroadcastbtn");
 		if (broadcastBtn) broadcastBtn.addEventListener("click", handleBroadcast);

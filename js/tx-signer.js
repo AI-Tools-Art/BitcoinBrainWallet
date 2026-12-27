@@ -1296,10 +1296,11 @@
 			data.from = cleanFrom;
 		}
 
+		// 仅凭公开地址无法判断 P2PKH 公钥是否压缩，故默认按非压缩上限（180 vB/in）保守估算，防止 1 sat/vB 时实际费率跌破节点转发门槛；P2WPKH 不受该参数影响
 		var vsize = estimateVsize(
 			cleanInputs.map(function (x) { return { scriptType: x.type }; }),
 			decodedOutputs,
-			true
+			false
 		);
 		var feeSats = totalInputSats - totalOutputSats;
 		var feeRate = vsize > 0 ? Math.round((feeSats / vsize) * 10) / 10 : 0;

@@ -857,6 +857,19 @@ try {
 } catch (e) { forgedNetChainRej = (e.code === "BILL_CHAIN_MISMATCH" || e.code === "BILL_NETWORK_MISMATCH"); }
 out.cryptoChecks.perChainBillIsolation = (crossChainRej && forgedNetChainRej);
 
+// 9. 验证观察模式账单对 P2PKH 保守按非压缩上限（180 vB/in）估算，而 P2WPKH 保持精确 68 vB/in
+var p2pkhBillEst = TxSigner.createUnsignedBill({
+    isTestnet: true, chain: "testnet4",
+    fromAddress: out.wallets[PASSPHRASES[0]].testUncomp.address,
+    inputs: [{ txid: "bb".repeat(32), vout: 0, valueSats: 100000, scriptType: "p2pkh" }],
+    outputs: [{ address: out.wallets[PASSPHRASES[1]].testUncomp.address, valueSats: 99776 }]
+});
+out.cryptoChecks.conservativeP2pkhBillVsize = (
+    p2pkhBillEst.vsize === 224 &&
+    p2pkhBillEst.feeRate === 1 &&
+    t4Bill.vsize === 110
+);
+
 jscPrint(JSON.stringify(out));
 """
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
@@ -1414,7 +1427,8 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 // 生成待签名账单
                 document.getElementById("txprepbuildbtn").click();
                 assert(document.getElementById("txprepbillresult").classList.contains("visible"), "Bill result visible");
-                var billObj = JSON.parse(document.getElementById("txprepbilljson").textContent);
+                var builtMainnetBillJson = document.getElementById("txprepbilljson").textContent;
+                var billObj = JSON.parse(builtMainnetBillJson);
                 assert(billObj.net === "main" && billObj.chain === "mainnet" && billObj.from === SRC_ADDR && billObj.in.length === 2 && billObj.out.length === 2, "Bill JSON schema valid with chain=mainnet");
                 assert(document.querySelectorAll("#txprepbillqr canvas").length === 1, "Bill QR rendered");
 
@@ -1522,12 +1536,17 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     }}
                     return realMockFetch(url, opts);
                 }};
-                // 测试恶意费率 999999 被过滤（#txprepfeerate 保持原值 12）
+                // 测试恶意费率 999999 被过滤（#txprepfeerate 保持原值 12），且重新查询后旧账单必须被彻底清除（切换语言也不会复活）
                 document.getElementById("txstepbtnprep").click();
                 document.getElementById("txprepnode").value = "mempool";
                 document.getElementById("txprepfetchbtn").click();
                 await tick(60);
                 assert(document.getElementById("txprepfeerate").value === "12", "Absurd fee rate 999999 must be ignored, got " + document.getElementById("txprepfeerate").value);
+                assert(!document.getElementById("txprepbillresult").classList.contains("visible"), "Re-fetch must hide stale bill");
+                assert(document.getElementById("txprepbilljson").textContent === "", "Re-fetch must clear stale bill JSON");
+                I18n.setLang("en");
+                I18n.setLang("zh");
+                assert(!document.getElementById("txprepbillresult").classList.contains("visible"), "Language switch must NOT resurrect cleared bill");
 
                 // 测试广播节点返回伪造 TXID 或 200 HTML 认证页均被严格拦截
                 document.getElementById("txstepbtnsign").click();
@@ -1557,10 +1576,11 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(bcBadHashTxt.indexOf("异常内容") !== -1 && bcBadHashTxt.indexOf("不一致") === -1, "Blockchair non-hex hash must report bad response, got " + bcBadHashTxt);
                 window.fetch = realMockFetch;
 
-                // 前往第 ③ 步链上广播
+                // 前往第 ③ 步链上广播（先确认点击 #txfillbroadcast 会自动清空此前残留的广播结果条）
                 document.getElementById("txstepbtnsign").click();
                 document.getElementById("txfillbroadcast").click();
                 assert(!document.getElementById("txpanelbroad").classList.contains("tx-step-hidden"), "Step 3 active");
+                assert(getComputedStyle(document.getElementById("txbroadcastresult")).display === "none", "Filling new signed TX must clear stale broadcast result");
                 var previewHtml = document.getElementById("txbroadcastpreview").innerHTML;
                 assert(previewHtml.indexOf(signedTxid) !== -1, "Preview shows TXID");
                 assert(previewHtml.indexOf(DST1) !== -1 && previewHtml.indexOf(DST2) !== -1, "Preview decodes BOTH mainnet destination addresses (bc1q & bc1p)");
@@ -1587,7 +1607,7 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 }}
 
                 window.__mainnetSignedHex = signedHex;
-                window.__mainnetBillJson = document.getElementById("txprepbilljson").textContent;
+                window.__mainnetBillJson = builtMainnetBillJson;
                 return {{ ok: true, txid: signedTxid, hexLen: signedHex.length }};
             }})()
             """)
