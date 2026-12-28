@@ -964,6 +964,7 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert(document.getElementById("netbtnmainnet").classList.contains("active"), "Mainnet button active");
                 assert(getComputedStyle(document.getElementById("testnet")).display === "none", "Testnet banner hidden");
                 assert(document.getElementById("braincompressed").checked === true, "Compressed checked by default");
+                assert(!document.getElementById("brainprint"), "Print button must be removed");
                 assert(document.getElementById("brainpassphraseshow").checked === true, "Show passphrase checked by default on Mainnet");
                 assert(document.getElementById("brainpassphrase").getAttribute("type") === "text", "Passphrase visible by default");
                 assert(document.getElementById("brainconfirmrow").classList.contains("is-hidden"), "Confirm row hidden when show passphrase checked");

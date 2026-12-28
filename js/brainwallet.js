@@ -660,7 +660,6 @@
 			var showCheckbox = document.getElementById("brainpassphraseshow");
 			var compressedCheckbox = document.getElementById("braincompressed");
 			var viewButton = document.getElementById("brainview");
-			var printButton = document.getElementById("brainprint");
 
 			function handleEnter(event) {
 				if (event.key === "Enter" || event.keyCode === 13) {
@@ -688,10 +687,6 @@
 
 			viewButton.addEventListener("click", function () {
 				BrainWallet.view();
-			});
-
-			printButton.addEventListener("click", function () {
-				global.print();
 			});
 
 			if (document.querySelectorAll) {
