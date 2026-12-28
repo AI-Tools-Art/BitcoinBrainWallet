@@ -1,3 +1,7 @@
+:root {
+	color-scheme: light;
+}
+
 * {
 	box-sizing: border-box;
 }
@@ -61,8 +65,21 @@ html, body {
 	position: relative;
 	text-align: center;
 	margin: 0 auto;
-	padding: 20px 16px 36px;
+	padding: calc(64px + env(safe-area-inset-top, 0px)) 16px calc(36px + env(safe-area-inset-bottom, 0px));
 	max-width: 860px;
+}
+
+/* Fixed, full-width, opaque top utility bar: satisfies iOS 26+ WebKit's
+   fixed-color-extension rule so the system replaces its Liquid Glass
+   top scroll-edge blur scrim with solid #f3f6f4 above the utility bar. */
+.top-utility-chrome {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 40;
+	background-color: #f3f6f4;
+	padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px;
 }
 
 /* ===== Top Utility Bar (Network Switch + Language Switch) ===== */
@@ -72,7 +89,8 @@ html, body {
 	justify-content: space-between;
 	flex-wrap: wrap;
 	gap: 10px;
-	margin-bottom: 12px;
+	max-width: 828px;
+	margin: 0 auto;
 }
 
 .network-control {
@@ -3200,7 +3218,11 @@ html[dir="rtl"] .key-info .output {
 /* ===== Responsive ===== */
 @media (max-width: 640px) {
 	#main {
-		padding: 14px 10px 28px;
+		padding: calc(58px + env(safe-area-inset-top, 0px)) 10px calc(28px + env(safe-area-inset-bottom, 0px));
+	}
+
+	.top-utility-chrome {
+		padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 6px;
 	}
 
 	.panel-tabs {
