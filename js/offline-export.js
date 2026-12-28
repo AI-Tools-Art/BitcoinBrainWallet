@@ -604,6 +604,10 @@
 		if (downloadBtn && downloadBtn.parentNode) {
 			downloadBtn.parentNode.removeChild(downloadBtn);
 		}
+		var forceRefreshBtn = root.querySelector("#forcerefreshbtn");
+		if (forceRefreshBtn && forceRefreshBtn.parentNode) {
+			forceRefreshBtn.parentNode.removeChild(forceRefreshBtn);
+		}
 	}
 
 	function buildStandaloneHtml() {

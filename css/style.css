@@ -78,6 +78,7 @@ html, body {
 .network-control {
 	display: inline-flex;
 	align-items: center;
+	gap: 6px;
 	flex-shrink: 0;
 }
 
@@ -89,6 +90,79 @@ html, body {
 	background-color: #e9f0eb;
 	border: 1px solid #d2dfd5;
 	border-radius: 9px;
+}
+
+.force-refresh-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: 1px solid #d2dfd5;
+	border-radius: 9px;
+	background-color: #e9f0eb;
+	color: #36523d;
+	cursor: pointer;
+	flex-shrink: 0;
+	line-height: 0;
+	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.force-refresh-btn:hover:not(:disabled) {
+	background-color: #ffffff;
+	color: #007500;
+	border-color: #009900;
+	box-shadow: 0 1px 3px rgba(0, 110, 0, 0.16);
+}
+
+.force-refresh-btn:active:not(:disabled) {
+	transform: scale(0.94);
+}
+
+.force-refresh-btn:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 3px rgba(0, 153, 0, 0.28);
+}
+
+.force-refresh-btn:disabled {
+	opacity: 0.72;
+	cursor: wait;
+}
+
+.force-refresh-icon {
+	width: 15px;
+	height: 15px;
+	flex-shrink: 0;
+}
+
+@keyframes forceRefreshSpin {
+	from {
+		transform: rotate(0deg);
+	}
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.force-refresh-btn.is-refreshing .force-refresh-icon {
+	animation: forceRefreshSpin 0.8s linear infinite;
+}
+
+body.is-testnet .force-refresh-btn:hover:not(:disabled) {
+	background-color: #fffaf0;
+	color: #9a4a00;
+	border-color: #e68a00;
+	box-shadow: 0 1px 4px rgba(217, 119, 6, 0.22);
+}
+
+body.is-testnet .force-refresh-btn:focus-visible {
+	box-shadow: 0 0 0 3px rgba(230, 138, 0, 0.32);
+}
+
+html[data-standalone="true"] .force-refresh-btn {
+	display: none !important;
 }
 
 .net-btn {
@@ -451,9 +525,12 @@ body.is-testnet .tx-unit-btn.active {
 .lang-bar.is-lang-compact .network-control {
 	flex: 0 1 auto;
 	min-width: 0;
+	gap: 5px;
 }
 
 .lang-bar.is-lang-compact .network-switcher {
+	flex: 0 1 auto;
+	min-width: 0;
 	max-width: 100%;
 }
 
@@ -3207,10 +3284,24 @@ html[dir="rtl"] .key-info .output {
 		gap: 6px;
 	}
 
+	.lang-bar.is-lang-compact .network-control {
+		gap: 4px;
+	}
+
 	.lang-bar.is-lang-compact .net-btn {
 		padding: 5px 8px;
 		font-size: 12px;
 		gap: 4px;
+	}
+
+	.lang-bar.is-lang-compact .force-refresh-btn {
+		width: 31px;
+		height: 31px;
+	}
+
+	.lang-bar.is-lang-compact .force-refresh-icon {
+		width: 14px;
+		height: 14px;
 	}
 
 	.lang-bar.is-lang-compact .lang-cycle-btn {
@@ -3225,10 +3316,16 @@ html[dir="rtl"] .key-info .output {
 		font-size: 11.5px;
 		gap: 3px;
 	}
+
+	.lang-bar.is-lang-compact .force-refresh-btn {
+		width: 29px;
+		height: 29px;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.lang-cycle-btn.is-spinning .lang-cycle-icon {
+	.lang-cycle-btn.is-spinning .lang-cycle-icon,
+	.force-refresh-btn.is-refreshing .force-refresh-icon {
 		animation: none;
 	}
 }

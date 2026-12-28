@@ -385,8 +385,12 @@ class CDPClient:
 
 class LocalHTTPServer:
     def __init__(self, directory):
+        self.requests = []
+        server_ref = self
+
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
             def do_GET(self):
+                server_ref.requests.append(self.path)
                 if self.path == "/__test_frame_host.html":
                     body = b'<!DOCTYPE html><html><body><iframe id="victim" src="/index.html"></iframe></body></html>'
                     self.send_response(200)
@@ -957,6 +961,89 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
             # -----------------------------------------------------------------
             print("\n=== [Layer 2.1] Chrome 真实浏览器：主网默认态、脑钱包、熵值与 6 语言/RTL ===")
             cdp.navigate(base_url + "/index.html")
+
+            # 校验在线版「强制刷新」按钮：断网防白屏 + 真实 cache:reload 穿透缓存并重载后自动清理 _r 且保留语言与网络模式
+            r_refresh_offline = cdp.eval("""
+            (async function () {
+                function assert(cond, msg) { if (!cond) throw new Error(msg); }
+                var btn = document.getElementById("forcerefreshbtn");
+                assert(btn && getComputedStyle(btn).display !== "none", "Force refresh button must be visible on HTTP");
+                var origFetch = window.fetch;
+                var origAlert = window.alert;
+                var alerts = [];
+                window.__bbwStayAlive = "yes";
+                window.fetch = function () { return Promise.reject(new TypeError("Failed to fetch")); };
+                window.alert = function (msg) { alerts.push(String(msg)); };
+                try {
+                    var ok = await BrainWallet.forceRefresh();
+                    assert(ok === false, "Offline forceRefresh must return false");
+                    assert(alerts.length === 1 && alerts[0].indexOf("无法联网") !== -1, "Must alert offline failure: " + alerts);
+                    assert(btn.disabled === false && !btn.classList.contains("is-refreshing"), "Button must recover after offline failure");
+                    assert(window.__bbwStayAlive === "yes", "Must stay on current page without white screen");
+                } finally {
+                    window.fetch = origFetch;
+                    window.alert = origAlert;
+                }
+                return { ok: true };
+            })()
+            """)
+            assert r_refresh_offline["ok"] is True
+
+            server.requests.clear()
+            cdp.eval("""
+            (function () {
+                I18n.setLang("en");
+                BrainWallet.setNetworkMode(true, "mutinynet");
+                window.__bbwBeforeForceRefresh = "alive";
+                var origFetch = window.fetch;
+                window.fetch = function (url, opts) {
+                    if (!opts || opts.cache !== "reload") {
+                        return Promise.reject(new Error("Expected cache: reload for " + url));
+                    }
+                    var u = new URL(String(url), location.href);
+                    if (u.origin !== location.origin) {
+                        return Promise.reject(new Error("Unexpected cross-origin refresh fetch: " + u.origin));
+                    }
+                    return origFetch.call(window, url, opts);
+                };
+                document.getElementById("forcerefreshbtn").click();
+            })()
+            """, await_promise=False)
+            deadline = time.time() + 15
+            reloaded_state = None
+            last_poll_err = None
+            while time.time() < deadline:
+                time.sleep(0.15)
+                try:
+                    st = cdp.eval("""
+                    (function () {
+                        if (window.__bbwBeforeForceRefresh === "alive") return null;
+                        if (document.readyState !== "complete" || !window.BrainWallet || !window.I18n) return null;
+                        return {
+                            search: location.search,
+                            lang: I18n.getLang(),
+                            isTestnet: BrainWallet.isTestnet(),
+                            chain: BrainWallet.getTestChain(),
+                            title: document.getElementById("forcerefreshbtn").getAttribute("title")
+                        };
+                    })()
+                    """, await_promise=False)
+                    if st:
+                        reloaded_state = st
+                        break
+                except Exception as exc:
+                    last_poll_err = exc
+            assert reloaded_state is not None, f"Force refresh failed to complete real page reload (last_err={last_poll_err}, reqs={server.requests[-10:]})"
+            assert "_r=" not in reloaded_state["search"], f"_r query param must be cleaned after reload: {reloaded_state['search']}"
+            assert reloaded_state["lang"] == "en", f"Expected lang=en preserved, got {reloaded_state}"
+            assert reloaded_state["isTestnet"] is True and reloaded_state["chain"] == "mutinynet", f"Expected mutinynet preserved, got {reloaded_state}"
+            assert "Force refresh" in reloaded_state["title"], f"Expected English title on refresh button: {reloaded_state['title']}"
+            assert any("_r=" in p for p in server.requests), f"Expected cache-busting _r= navigation request, got {server.requests}"
+            assert any(p.endswith("/css/style.css") for p in server.requests), "Expected css/style.css reload fetch"
+            assert any(p.endswith("/js/brainwallet.js") for p in server.requests), "Expected js/brainwallet.js reload fetch"
+            print("  [PASS] 强制刷新按钮通过（断网防白屏 + cache:reload 穿透拉取 + 真重载保留语言/演练链 + 自动清理 _r 参数）")
+
+            cdp.navigate(base_url + "/index.html")
             r = cdp.eval(f"""
             (function () {{
                 function assert(cond, msg) {{ if (!cond) throw new Error(msg); }}
@@ -1121,7 +1208,10 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                         var netCtrl = bar.querySelector(".network-control");
                         var langCtrl = bar.querySelector(".lang-control");
                         var cycleBtn = document.getElementById("langcyclebtn");
+                        var refreshBtn = document.getElementById("forcerefreshbtn");
+                        var faucetBtn = document.getElementById("netbtnfaucet");
                         assert(bar.classList.contains("is-lang-compact"), "Mobile must automatically enable is-lang-compact");
+                        assert(getComputedStyle(refreshBtn).display !== "none", "Online mode must show force refresh button");
                         assert(getComputedStyle(document.getElementById("langswitcher")).display === "none", "Mobile full switcher hidden");
                         assert(getComputedStyle(document.querySelector(".lang-label")).display === "none", "Mobile lang label hidden");
                         assert(getComputedStyle(document.querySelector(".lang-cycle-wrap")).display !== "none", "Mobile cycle button visible");
@@ -1137,7 +1227,15 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                             assert(bar.classList.contains("is-lang-compact"), "Mobile must stay compact in " + exp);
                             var netR = netCtrl.getBoundingClientRect();
                             var langR = langCtrl.getBoundingClientRect();
+                            var refR = refreshBtn.getBoundingClientRect();
+                            var fauR = faucetBtn.getBoundingClientRect();
                             assert(Math.abs(netR.top - langR.top) < 8, "Top bar wrapped to 2 rows in " + exp + " (netTop=" + netR.top + ", langTop=" + langR.top + ")");
+                            assert(Math.abs(refR.top - fauR.top) < 8, "Refresh button misaligned in " + exp);
+                            if (exp === "ar") {
+                                assert(refR.right <= fauR.left + 1, "RTL refresh button must sit beside faucet button");
+                            } else {
+                                assert(refR.left >= fauR.right - 1, "LTR refresh button must sit to the right of faucet button");
+                            }
                             assert(document.documentElement.scrollWidth <= window.innerWidth + 1, "Horizontal overflow in " + exp + ": " + document.documentElement.scrollWidth + " > " + window.innerWidth);
                             var expectedDir = exp === "ar" ? "rtl" : "ltr";
                             assert(document.documentElement.getAttribute("dir") === expectedDir, "Dir mismatch in " + exp);
@@ -2032,6 +2130,7 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 assert leak not in dom_only_html, f"TESTNET DOM LEAK in exported standalone HTML: {leak!r}"
             assert 'href="https://mempool.space/tx/push"' in dom_only_html, "Mainnet push link missing in exported DOM"
             assert 'id="downloadoffline"' not in dom_only_html, "Download button must be stripped in offline export"
+            assert 'id="forcerefreshbtn"' not in dom_only_html, "Force refresh button must be stripped in offline export"
             assert 'data-standalone="true"' in dom_only_html, "Standalone marker missing"
 
             with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as ef:
@@ -2050,6 +2149,7 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                     assert(getComputedStyle(document.getElementById("testnet")).display === "none", "Testnet banner hidden in export");
                     assert(document.getElementById("protocolstatus").className === "status-good", "file:// status-good shown");
                     assert(document.getElementById("downloadoffline") === null, "No download button inside offline file");
+                    assert(document.getElementById("forcerefreshbtn") === null, "No force refresh button inside offline file");
                     assert(document.getElementById("txstepbtnsign").classList.contains("active"), "Standalone offline export defaults to Step 2");
                     assert(!document.getElementById("txpanelsign").classList.contains("tx-step-hidden"), "Standalone offline export Step 2 panel visible");
                     assert(document.getElementById("txpanelprep").classList.contains("tx-step-hidden"), "Standalone offline export Step 1 panel hidden");
@@ -2109,7 +2209,8 @@ def run_layer2_and_3_browser_e2e(offline_mode=False):
                 return {
                     ok: location.protocol === "file:" && BrainWallet.isTestnet() === false &&
                         typeof TxSigner === "object" && typeof I18n === "object" &&
-                        document.getElementById("protocolstatus").className === "status-good"
+                        document.getElementById("protocolstatus").className === "status-good" &&
+                        getComputedStyle(document.getElementById("forcerefreshbtn")).display === "none"
                 };
             })()
             """)

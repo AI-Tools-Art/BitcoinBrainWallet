@@ -14,7 +14,10 @@
 		copyBtn: "复制",
 		copiedBtn: "已复制",
 		statusLocal: "✔ 当前正在本地文件模式运行（推荐离线使用以保障私钥安全）",
-		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具下载离线单文件版到本地后断网离线打开"
+		statusOnline: "⚠ 当前通过网络协议运行，建议将本工具下载离线单文件版到本地后断网离线打开",
+		forceRefreshTitle: "强制刷新至最新版本",
+		forceRefreshingTitle: "正在获取最新版本...",
+		forceRefreshFailed: "无法联网获取最新版本，请检查网络连接后重试。"
 	};
 
 	function t(key, params) {
@@ -86,6 +89,134 @@
 	var lastDerivedWallet = null;
 	var lastDerivedWeakInfo = null;
 	var copyTimers = [];
+	var isForceRefreshing = false;
+
+	function isForceRefreshSupported() {
+		if (document.documentElement && document.documentElement.getAttribute("data-standalone") === "true") {
+			return false;
+		}
+		var proto = (global.location && global.location.protocol) ? String(global.location.protocol).toLowerCase() : "";
+		return proto === "http:" || proto === "https:";
+	}
+
+	function cleanRefreshQueryParam() {
+		if (!isForceRefreshSupported()) return;
+		if (!global.location || !global.location.search || global.location.search.indexOf("_r=") === -1) return;
+		if (!global.history || typeof global.history.replaceState !== "function") return;
+		try {
+			var u = new global.URL(global.location.href);
+			if (!u.searchParams.has("_r")) return;
+			u.searchParams.delete("_r");
+			global.history.replaceState(null, "", u.pathname + u.search + u.hash);
+		} catch (e) {
+			// ignore
+		}
+	}
+
+	function resolveSameOriginUrl(rawUrl, baseHref) {
+		if (!rawUrl || !global.location || !global.location.origin) return null;
+		try {
+			var parsed = new global.URL(rawUrl, baseHref || global.location.href);
+			if (parsed.origin !== global.location.origin) return null;
+			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+			return parsed.href;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function collectDomAssetUrls(baseHref) {
+		var urls = [];
+		var seen = Object.create(null);
+		function add(raw) {
+			var resolved = resolveSameOriginUrl(raw, baseHref);
+			if (resolved && !seen[resolved]) {
+				seen[resolved] = true;
+				urls.push(resolved);
+			}
+		}
+		if (document.querySelectorAll) {
+			var links = document.querySelectorAll('link[rel="stylesheet"][href], link[rel="manifest"][href]');
+			for (var i = 0; i < links.length; i++) {
+				add(links[i].getAttribute("href"));
+			}
+			var scripts = document.querySelectorAll("script[src]");
+			for (var j = 0; j < scripts.length; j++) {
+				add(scripts[j].getAttribute("src"));
+			}
+		}
+		return urls;
+	}
+
+	function extractHtmlAssetUrls(htmlText, baseHref) {
+		var urls = [];
+		if (typeof htmlText !== "string" || !htmlText) return urls;
+		var seen = Object.create(null);
+		function add(raw) {
+			var resolved = resolveSameOriginUrl(raw, baseHref);
+			if (resolved && !seen[resolved]) {
+				seen[resolved] = true;
+				urls.push(resolved);
+			}
+		}
+		var tagRe = /<(link|script)\b([^>]*)>/gi;
+		var m;
+		while ((m = tagRe.exec(htmlText)) !== null) {
+			var tag = m[1].toLowerCase();
+			var attrs = m[2] || "";
+			if (tag === "script") {
+				var srcMatch = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(attrs);
+				if (srcMatch) add(srcMatch[1] || srcMatch[2] || srcMatch[3]);
+			} else if (tag === "link") {
+				var relMatch = /\brel\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(attrs);
+				var relVal = relMatch ? String(relMatch[1] || relMatch[2] || relMatch[3]).toLowerCase() : "";
+				if (relVal === "stylesheet" || relVal === "manifest") {
+					var hrefMatch = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(attrs);
+					if (hrefMatch) add(hrefMatch[1] || hrefMatch[2] || hrefMatch[3]);
+				}
+			}
+		}
+		return urls;
+	}
+
+	function buildRefreshTargetUrl(withBust) {
+		if (!global.location || !global.location.href) return "";
+		try {
+			var u = new global.URL(global.location.href);
+			u.searchParams.delete("_r");
+			u.searchParams.delete("faucet");
+			u.searchParams.delete("testnet");
+			u.searchParams.delete("chain");
+			u.searchParams.delete("network");
+			if (isTestnetActive) {
+				u.searchParams.set("faucet", "1");
+				if (activeTestChain) {
+					u.searchParams.set("chain", activeTestChain);
+				}
+			}
+			if (global.I18n && typeof global.I18n.getLang === "function") {
+				var curLang = global.I18n.getLang();
+				var defLang = global.I18n.defaultLang || "zh";
+				if (curLang && (curLang !== defLang || u.searchParams.has("lang"))) {
+					u.searchParams.set("lang", curLang);
+				}
+			}
+			if (withBust) {
+				u.searchParams.set("_r", String(Date.now()));
+			}
+			return u.toString();
+		} catch (e) {
+			return global.location.href;
+		}
+	}
+
+	function updateForceRefreshButtonUI() {
+		var btn = document.getElementById ? document.getElementById("forcerefreshbtn") : null;
+		if (!btn) return;
+		var label = isForceRefreshing ? t("forceRefreshingTitle") : t("forceRefreshTitle");
+		btn.setAttribute("title", label);
+		btn.setAttribute("aria-label", label);
+	}
 
 	var TEST_CHAINS = {
 		testnet4: {
@@ -487,7 +618,112 @@
 			BrainWallet.updateCompressedHint();
 			BrainWallet.updateEntropy();
 			BrainWallet.updateProtocolStatus();
+			updateForceRefreshButtonUI();
 			resetCopyButtons();
+		},
+
+		forceRefresh: function () {
+			if (!isForceRefreshSupported() || isForceRefreshing) {
+				return Promise.resolve(false);
+			}
+			var btn = document.getElementById ? document.getElementById("forcerefreshbtn") : null;
+			isForceRefreshing = true;
+			if (btn) {
+				btn.disabled = true;
+				btn.classList.add("is-refreshing");
+			}
+			updateForceRefreshButtonUI();
+
+			var targetUrl = buildRefreshTargetUrl(true);
+			var docUrl;
+			try {
+				var docParsed = new global.URL(global.location.href);
+				docParsed.search = "";
+				docParsed.hash = "";
+				docUrl = docParsed.href;
+			} catch (e) {
+				docUrl = global.location.href;
+			}
+
+			var finishError = function () {
+				isForceRefreshing = false;
+				if (btn) {
+					btn.disabled = false;
+					btn.classList.remove("is-refreshing");
+				}
+				updateForceRefreshButtonUI();
+				if (typeof global.alert === "function") {
+					global.alert(t("forceRefreshFailed"));
+				}
+				return false;
+			};
+
+			if (typeof global.fetch !== "function") {
+				BrainWallet.wipeAllSecrets();
+				global.location.replace(targetUrl);
+				return Promise.resolve(true);
+			}
+
+			var controller = (typeof global.AbortController === "function") ? new global.AbortController() : null;
+			var timer = global.setTimeout(function () {
+				if (controller) {
+					try { controller.abort(); } catch (e) {}
+				}
+			}, 12000);
+
+			var fetchOpts = {
+				method: "GET",
+				cache: "reload",
+				credentials: "omit",
+				referrerPolicy: "no-referrer"
+			};
+			if (controller) {
+				fetchOpts.signal = controller.signal;
+			}
+
+			return global.fetch(docUrl, fetchOpts)
+				.then(function (resp) {
+					if (!resp || !resp.ok) {
+						throw new Error("HTTP " + (resp ? resp.status : "error"));
+					}
+					return resp.text();
+				})
+				.then(function (htmlText) {
+					var merged = [];
+					var seen = Object.create(null);
+					var lists = [collectDomAssetUrls(docUrl), extractHtmlAssetUrls(htmlText, docUrl)];
+					for (var li = 0; li < lists.length; li++) {
+						for (var ai = 0; ai < lists[li].length; ai++) {
+							var u = lists[li][ai];
+							if (!seen[u]) {
+								seen[u] = true;
+								merged.push(u);
+							}
+						}
+					}
+					return Promise.all(
+						merged.map(function (assetUrl) {
+							return global.fetch(assetUrl, fetchOpts).then(function (r) {
+								if (!r || !r.ok) {
+									if (/\.webmanifest(?:$|\?)/i.test(assetUrl)) {
+										return;
+									}
+									throw new Error("Asset HTTP " + (r ? r.status : "error") + ": " + assetUrl);
+								}
+							});
+						})
+					);
+				})
+				.then(function () {
+					global.clearTimeout(timer);
+					BrainWallet.wipeAllSecrets();
+					global.location.replace(targetUrl);
+					return true;
+				})
+				.catch(function () {
+					global.clearTimeout(timer);
+					return finishError();
+				});
 		},
 
 		view: function () {
@@ -722,6 +958,19 @@
 					BrainWallet.setNetworkMode(false);
 				});
 			}
+			var forceRefreshBtn = document.getElementById("forcerefreshbtn");
+			if (forceRefreshBtn) {
+				if (!isForceRefreshSupported()) {
+					forceRefreshBtn.style.display = "none";
+					if (global.I18n && typeof global.I18n.updateLayout === "function") {
+						global.I18n.updateLayout();
+					}
+				} else {
+					forceRefreshBtn.addEventListener("click", function () {
+						BrainWallet.forceRefresh();
+					});
+				}
+			}
 			if (document.querySelectorAll) {
 				var chainButtons = document.querySelectorAll("#faucetchainbar .faucet-chain-btn[data-chain]");
 				for (var c = 0; c < chainButtons.length; c++) {
@@ -741,6 +990,7 @@
 			}
 
 			BrainWallet.checkTestnetMode();
+			cleanRefreshQueryParam();
 			BrainWallet.updateDynamicText();
 			passphraseInput.focus();
 		}
