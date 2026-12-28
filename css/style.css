@@ -65,13 +65,13 @@ html, body {
 	position: relative;
 	text-align: center;
 	margin: 0 auto;
-	padding: calc(64px + env(safe-area-inset-top, 0px)) 16px calc(36px + env(safe-area-inset-bottom, 0px));
+	padding: 64px 16px 36px;
 	max-width: 860px;
 }
 
-/* Fixed, full-width, opaque top utility bar: satisfies iOS 26+ WebKit's
-   fixed-color-extension rule so the system replaces its Liquid Glass
-   top scroll-edge blur scrim with solid #f3f6f4 above the utility bar. */
+/* Fixed, full-width, opaque top utility bar: matches CalculatorSPA's iOS 26+
+   fixed-color-extension rule (no viewport-fit=cover, no apple-status-bar-style)
+   so the system replaces the Liquid Glass top blur scrim with solid #f3f6f4. */
 .top-utility-chrome {
 	position: fixed;
 	top: 0;
@@ -79,7 +79,7 @@ html, body {
 	right: 0;
 	z-index: 40;
 	background-color: #f3f6f4;
-	padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px;
+	padding: 10px 16px 8px;
 }
 
 /* ===== Top Utility Bar (Network Switch + Language Switch) ===== */
@@ -3218,11 +3218,11 @@ html[dir="rtl"] .key-info .output {
 /* ===== Responsive ===== */
 @media (max-width: 640px) {
 	#main {
-		padding: calc(58px + env(safe-area-inset-top, 0px)) 10px calc(28px + env(safe-area-inset-bottom, 0px));
+		padding: 58px 10px 28px;
 	}
 
 	.top-utility-chrome {
-		padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 6px;
+		padding: 8px 10px 6px;
 	}
 
 	.panel-tabs {
